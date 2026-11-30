@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The icon's purple (ic_launcher_background is the dark colour behind the app window) -->
+    <color name="ic_launcher_icon_background">#7C6CF0</color>
+</resources>
