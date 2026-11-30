@@ -39,40 +39,42 @@
     --overlay: rgba(0, 0, 0, 0.55);
 }
 :root[data-theme="dark"] {
+    /* Claude's dark theme (claude.ai): a #191919 page, neutral greys rather than warm ones,
+       near-white text, and Claude's orange for the main buttons */
     --scheme: dark;
-    --bg: #262624;
-    --surface: #30302e;
-    --surface-2: #2b2b29;
-    --assistant-bg: #2b2b29;
-    --soft: #3a3a37;
-    --selected: #3b302b;
-    --code-bg: #1f1e1d;
-    --border: #48473f;
-    --text: #f5f4ef;
-    --text-2: #c2c0b6;
-    --muted: #9c9a92;
-    --strong: #faf9f5;
+    --bg: #191919;
+    --surface: #242424;
+    --surface-2: #1f1f1f;
+    --assistant-bg: #1f1f1f;
+    --soft: #2c2c2c;
+    --selected: #2e2a28;
+    --code-bg: #121212;
+    --border: #383838;
+    --text: #efefef;
+    --text-2: #c7c7c7;
+    --muted: #9c9c9c;
+    --strong: #ffffff;
     --accent: #d97757;
-    --accent-hover: #e2896b;
-    --accent-ring: rgba(217, 119, 87, 0.35);
-    --on-accent: #fff;
-    --on-bright: #1f1e1d;
-    --link: #e8a184;
-    --notes-link: #8fb8e8;
-    --danger: #e5736a;
-    --danger-text: #f0a8a0;
-    --danger-bg: #3b2a27;
-    --danger-border: #6b3d38;
-    --ok: #5fae7b;
-    --ok-text: #a6d9b6;
-    --complete-bg: #2a3a2f;
-    --toast-bg: #2c3a33;
-    --toast-border: #3f5a4b;
-    --warn: #d4a84b;
-    --info: #6aa6e0;
+    --accent-hover: #e3876a;
+    --accent-ring: rgba(217, 119, 87, 0.4);
+    --on-accent: #ffffff;
+    --on-bright: #191919;
+    --link: #f0a58a;
+    --notes-link: #6aabf1;
+    --danger: #f17778;
+    --danger-text: #f7a7a7;
+    --danger-bg: #3a1f1f;
+    --danger-border: #6e2f30;
+    --ok: #45b97c;
+    --ok-text: #8fdcb0;
+    --complete-bg: #1b2e23;
+    --toast-bg: #1d2b23;
+    --toast-border: #2f5240;
+    --warn: #f0b43c;
+    --info: #6aabf1;
     --claude: #d97757;
-    --claude-hover: #eba085;
-    --claude-border: #6b4637;
+    --claude-hover: #eb9a7e;
+    --claude-border: #5c3426;
     --overlay: rgba(0, 0, 0, 0.6);
 }
 :root[data-theme="light"] {

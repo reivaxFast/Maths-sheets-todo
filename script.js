@@ -43,7 +43,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = theme;
   // The phone's status bar and the installed app's title bar match the page
   document.querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', { light: '#faf9f5', dark: '#262624', classic: '#1e1e2e' }[theme]);
+    ?.setAttribute('content', { light: '#faf9f5', dark: '#191919', classic: '#1e1e2e' }[theme]);
   // Android app: dark status bar icons on the light theme, light ones otherwise
   window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
 }
