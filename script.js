@@ -20,6 +20,88 @@ function sectionOf(task) {
 let tasks = load('tasks');
 let courses = load('courses');
 
+// Settings, kept on this device only
+const SETTINGS_STORAGE = 'settings';
+let settings = {};
+try {
+  settings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE)) || {};
+} catch {}
+
+// theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
+// darkPdfs: 'device' (dark when the device is in dark mode), 'on' or 'off'
+const SETTING_DEFAULTS = { theme: 'device', darkPdfs: 'device' };
+for (const [name, value] of Object.entries(SETTING_DEFAULTS)) {
+  if (typeof settings[name] !== 'string') settings[name] = value;
+}
+const deviceDark = matchMedia('(prefers-color-scheme: dark)');
+// Whether lecture notes and problem sheets open dark right now
+const darkPdfsOn = () => settings.darkPdfs === 'on' || (settings.darkPdfs === 'device' && deviceDark.matches);
+
+// The colours of the page (the first setting happens in index.html, before anything is drawn)
+function applyTheme() {
+  const theme = settings.theme === 'device' ? (deviceDark.matches ? 'dark' : 'light') : settings.theme;
+  document.documentElement.dataset.theme = theme;
+  // The phone's status bar and the installed app's title bar match the page
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', { light: '#faf9f5', dark: '#262624', classic: '#1e1e2e' }[theme]);
+  // Android app: dark status bar icons on the light theme, light ones otherwise
+  window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
+}
+applyTheme();
+deviceDark.addEventListener('change', applyTheme);
+
+const settingsModal = document.getElementById('settings-modal');
+const settingGroups = [...settingsModal.querySelectorAll('.segmented')];
+function showSettings() {
+  for (const group of settingGroups) {
+    for (const b of group.querySelectorAll('button')) {
+      b.setAttribute('aria-checked', String(b.dataset.value === settings[group.dataset.setting]));
+    }
+  }
+}
+for (const group of settingGroups) {
+  group.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    settings[group.dataset.setting] = b.dataset.value;
+    try {
+      localStorage.setItem(SETTINGS_STORAGE, JSON.stringify(settings));
+    } catch {}
+    showSettings();
+    applyTheme();
+  });
+}
+const closeSettings = () => (settingsModal.hidden = true);
+document.getElementById('settings-btn').addEventListener('click', () => {
+  showSettings();
+  settingsModal.hidden = false;
+  settingsModal.querySelector('[aria-checked="true"]')?.focus();
+});
+document.getElementById('settings-close').addEventListener('click', closeSettings);
+settingsModal.addEventListener('click', e => e.target === settingsModal && closeSettings());
+document.addEventListener('keydown', e => e.key === 'Escape' && !settingsModal.hidden && closeSettings());
+
+// Side menu: the ☰ button beside the title opens it. Picking anything in it closes it.
+const menuBtn = document.getElementById('menu-btn');
+const sideMenu = document.getElementById('side-menu');
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+  sideMenu.inert = !open;
+  if (open) sideMenu.querySelector('.actions button:not([hidden])')?.focus();
+  else if (sideMenu.contains(document.activeElement)) menuBtn.focus();
+}
+setMenu(false);
+menuBtn.addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+document.getElementById('menu-close').addEventListener('click', () => setMenu(false));
+document.getElementById('menu-backdrop').addEventListener('click', () => setMenu(false));
+sideMenu.querySelector('.actions').addEventListener('click', e => {
+  if (e.target.closest('button')) setMenu(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('menu-open')) setMenu(false);
+});
+
 // "Show" filter: a course id, or '' for all courses. Kept on this device only.
 const FILTER_STORAGE = 'courseFilter';
 const courseFilter = document.getElementById('course-filter');
@@ -73,7 +155,7 @@ function courseOf(task) {
 // `display` is the short name on task cards (the real file name is in the button's tooltip,
 // and is still used when opening, saving, sharing and emailing).
 const PDF_KINDS = {
-  problem: { field: 'problemName', rev: 'problemRev', key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
+  problem: { field: 'problemName', rev: 'problemRev', darkable: true, key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
   work: { field: 'pdfName', rev: 'pdfRev', key: id => id, icon: '📄', label: 'Submission', display: 'Submission', scannable: true, types: ['pdf', 'html', 'htm', 'py'] },
   marked: { field: 'markedName', rev: 'markedRev', key: id => `${id}:marked`, icon: '✅', label: 'Marked work', display: 'Marked work', afterSubmit: true, scannable: true },
 };
@@ -290,9 +372,10 @@ function showCodeFile(name, text) {
   close.focus();
 }
 
-async function openPdf(key, name) {
+// `darkable`: lecture notes and problem sheets, which open in dark mode when it's on (Settings)
+async function openPdf(key, name, darkable = false) {
   // Not here yet if it was attached on another device
-  const blob = await getPdf(key) || await remotePdf(key);
+  let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
     showMessage(user
       ? "That PDF couldn't be found. If it was added on another device, try again once that device has synced."
@@ -304,6 +387,13 @@ async function openPdf(key, name) {
   if (!isPdfName(name) && !(fileExt(name) !== 'py' && window.files?.openEmailDraft)) {
     showCodeFile(name, await blob.text());
     return;
+  }
+  if (darkable && darkPdfsOn()) {
+    try {
+      blob = await darkPdf(key, blob);
+    } catch {
+      showMessage(`Couldn't make a dark copy of ${name} (it may be password-protected), so it opens as it is.`, true);
+    }
   }
   if (window.files) {
     // In the app: saved to a temp file and opened in the default browser
@@ -484,6 +574,45 @@ async function mergePdfs(blobs) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
+// Dark mode for lecture notes and problem sheets (Settings). Each page gets a white page behind
+// it and two blend-mode layers over it: Multiply by 205/255, then Difference with 230/255. Every
+// colour c becomes 230/255 − (205/255)·c, so white paper turns #191919 and black text #E6E6E6
+// (other colours are inverted the same way). The text stays real text: sharp and selectable.
+// Dark copies are kept until the app closes, so opening the same notes again is instant.
+const darkCopies = new Map();
+async function darkPdf(key, blob) {
+  const id = `${key}|${blob.size}`;
+  if (darkCopies.has(id)) return darkCopies.get(id);
+  showMessage('Making a dark copy…');
+  await loadPdfLib();
+  const { PDFDocument } = window.PDFLib;
+  const doc = await PDFDocument.load(await blob.arrayBuffer(), { updateMetadata: false });
+  const ctx = doc.context;
+  const multiply = ctx.register(ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
+  const difference = ctx.register(ctx.obj({ Type: 'ExtGState', BM: 'Difference' }));
+  for (const page of doc.getPages()) {
+    const { x, y, width, height } = page.getMediaBox();
+    const box = `${x} ${y} ${width} ${height} re f`;
+    page.node.normalize();
+    const m = page.node.newExtGState('DarkMultiply', multiply);
+    const d = page.node.newExtGState('DarkDifference', difference);
+    // The page's own drawing is wrapped in q … Q, so nothing it leaves set affects the layers
+    const before = ctx.register(ctx.flateStream(`q 1 1 1 rg ${box} Q q\n`));
+    const after = ctx.register(ctx.flateStream(`\nQ q ${m} gs 0.803922 0.803922 0.803922 rg ${box} Q ` +
+      `q ${d} gs 0.901961 0.901961 0.901961 rg ${box} Q\n`));
+    if (!page.node.wrapContentStreams(before, after)) {
+      page.node.addContentStream(before);
+      page.node.addContentStream(after);
+    }
+  }
+  const dark = new Blob([await doc.save({ updateFieldAppearances: false })], { type: 'application/pdf' });
+  message.hidden = true;
+  // Only the latest few, since lecture notes can be tens of MB
+  darkCopies.set(id, dark);
+  while (darkCopies.size > 4) darkCopies.delete(darkCopies.keys().next().value);
+  return dark;
+}
+
 // Name for a scanned PDF, before the course's format (if any) is applied
 function scanName(task, kind) {
   const suffix = kind === PDF_KINDS.work ? '' : ` ${kind.label.toLowerCase()}`;
@@ -568,7 +697,7 @@ function render() {
         view.textContent = isPdfName(name)
           ? `${kind.icon} ${kind.display}`
           : `💻 ${kind.display} · ${fileExt(name).toUpperCase()}`;
-        view.addEventListener('click', () => openPdf(kind.key(task.id), name));
+        view.addEventListener('click', () => openPdf(kind.key(task.id), name, kind.darkable));
         pdf.append(view);
         if (kind === PDF_KINDS.work) {
           const copy = document.createElement('button');
@@ -617,7 +746,7 @@ function render() {
       view.title = `Course notes: ${file.name}`;
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
-      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name));
+      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, true));
       pdf.append(view);
     });
 
@@ -1103,7 +1232,7 @@ function renderCourses() {
       view.className = 'pdf-link';
       view.title = `Course notes: ${file.name} (opens in your browser)`;
       view.textContent = `📚 ${file.name}`;
-      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name));
+      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, true));
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'pdf-remove';

@@ -7,23 +7,44 @@
     <link rel="icon" href="icon.png">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-    <meta name="theme-color" content="#1e1e2e">
+    <meta name="theme-color" content="#262624">
+    <script>
+        // Sets the theme before anything is drawn, so the page never flashes the wrong colours.
+        // script.js keeps it up to date when Settings or the device's light/dark setting changes.
+        (function () {
+            var theme = 'device';
+            try { theme = JSON.parse(localStorage.getItem('settings')).theme || theme; } catch (e) {}
+            if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            document.documentElement.dataset.theme = theme;
+        })();
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header>
+        <button id="menu-btn" type="button" aria-label="Menu" aria-controls="side-menu" aria-expanded="false" title="Menu">
+            <span></span><span></span><span></span>
+        </button>
         <h1>Worksheets</h1>
-        <div class="actions">
-            <button id="update-btn" type="button" hidden>Update</button>
-            <button id="sync-btn" type="button">Sign in to sync</button>
-            <button id="courses-btn" type="button">Courses</button>
-            <button id="export-btn" type="button" title="Tasks, courses and problem sheets">Export</button>
-            <button id="export-all-btn" type="button" title="Everything, including submissions, marked work and course notes">Export all</button>
-            <button id="import-btn" type="button">Import</button>
-            <input id="import-file" type="file" accept=".todo,.json,application/json" hidden>
-        </div>
+        <div id="menu-backdrop"></div>
+        <nav id="side-menu" aria-label="Menu">
+            <div class="menu-head">
+                <span class="menu-title">Worksheets</span>
+                <button id="menu-close" type="button" aria-label="Close menu" title="Close menu">×</button>
+            </div>
+            <div class="actions">
+                <button id="update-btn" type="button" hidden>Update</button>
+                <button id="sync-btn" type="button">Sign in to sync</button>
+                <button id="courses-btn" type="button">Courses</button>
+                <button id="export-btn" type="button" title="Tasks, courses and problem sheets">Export</button>
+                <button id="export-all-btn" type="button" title="Everything, including submissions, marked work and course notes">Export all</button>
+                <button id="import-btn" type="button">Import</button>
+                <input id="import-file" type="file" accept=".todo,.json,application/json" hidden>
+                <button id="settings-btn" type="button">Settings</button>
+            </div>
+        </nav>
     </header>
     <div id="message" hidden></div>
     <form id="add-form">
@@ -67,6 +88,40 @@
                 <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. Xavier_Howard_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number. HTML and Python submissions keep their own extension (.html, .py)">
                 <div id="course-format-preview" class="format-preview"></div>
             </form>
+        </div>
+    </div>
+    <div id="settings-modal" class="modal" hidden>
+        <div class="modal-box settings-box">
+            <div class="modal-head">
+                <h2>Settings</h2>
+                <button id="settings-close" type="button">Close</button>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong id="theme-label">Theme</strong>
+                    <span class="muted">Match device is light or dark, whichever your device is set to.</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-labelledby="theme-label" data-setting="theme">
+                    <button type="button" role="radio" data-value="device">Match device</button>
+                    <button type="button" role="radio" data-value="light">Light</button>
+                    <button type="button" role="radio" data-value="dark">Dark</button>
+                    <button type="button" role="radio" data-value="classic">Classic</button>
+                </div>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong id="dark-pdfs-label">Dark lecture notes and problem sheets</strong>
+                    <span class="muted">Opens them with a dark background and light text. Submissions and marked work open as they are.</span>
+                </div>
+                <div class="setting-row">
+                    <div class="segmented" role="radiogroup" aria-labelledby="dark-pdfs-label" data-setting="darkPdfs">
+                        <button type="button" role="radio" data-value="device">Match device</button>
+                        <button type="button" role="radio" data-value="on">Always</button>
+                        <button type="button" role="radio" data-value="off">Never</button>
+                    </div>
+                    <span class="dark-sample" aria-hidden="true"><span class="sample-page light">Aa</span><span class="sample-arrow">→</span><span class="sample-page dark">Aa</span></span>
+                </div>
+            </div>
         </div>
     </div>
     <div id="sync-modal" class="modal" hidden>
