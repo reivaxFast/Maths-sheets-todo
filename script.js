@@ -28,14 +28,19 @@ try {
 } catch {}
 
 // theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
-// darkPdfs: 'device' (dark when the device is in dark mode), 'on' or 'off'
-const SETTING_DEFAULTS = { theme: 'device', darkPdfs: 'device' };
+// darkSheets: 'off' (as they are), 'on', or 'device' (dark when the device is in dark mode).
+// Off unless changed in Settings.
+const SETTING_DEFAULTS = { theme: 'device', darkSheets: 'off' };
+// 1.10.0–1.10.2 called it darkPdfs and saved "match device" without it being picked, so only
+// a deliberate "Always" carries over
+if (settings.darkPdfs === 'on') settings.darkSheets = 'on';
+delete settings.darkPdfs;
 for (const [name, value] of Object.entries(SETTING_DEFAULTS)) {
   if (typeof settings[name] !== 'string') settings[name] = value;
 }
 const deviceDark = matchMedia('(prefers-color-scheme: dark)');
 // Whether lecture notes and problem sheets open dark right now
-const darkPdfsOn = () => settings.darkPdfs === 'on' || (settings.darkPdfs === 'device' && deviceDark.matches);
+const darkPdfsOn = () => settings.darkSheets === 'on' || (settings.darkSheets === 'device' && deviceDark.matches);
 
 // The colours of the page (the first setting happens in index.html, before anything is drawn)
 function applyTheme() {
