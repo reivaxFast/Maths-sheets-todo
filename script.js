@@ -1810,8 +1810,8 @@ function showMessage(text, isError, action, seconds) {
 
 // Export / import
 //
-// Exports are .todo files: JSON holding courses, tasks and each task's problem sheet PDF
-// (base64). Submissions aren't included. Older .json exports (a plain task array, or
+// Exports are .todo files: JSON holding courses, tasks and PDFs (base64). The one to share leaves
+// out progress, submissions and marked work. Older .json exports (a plain task array, or
 // { tasks, courses }) still import as they are.
 
 const EXPORT_FORMAT = 'todo-export';
@@ -1833,9 +1833,9 @@ function base64ToBytes(b64) {
 }
 
 // Where each task PDF goes in an export, keyed by task id: { [taskId]: { name, data } }.
-// Exporting tasks includes problem sheets only; exporting everything includes every kind, and course notes
-// as `courseNotes: { [courseId]: [{ id, name, data }] }`. Older versions of the app ignore
-// the extra fields, so these files still import there (without those PDFs).
+// Exporting to share includes problem sheets only; exporting everything includes every kind.
+// Both include course notes, as `courseNotes: { [courseId]: [{ id, name, data }] }`. Older
+// versions of the app ignore the extra fields, so these files still import there (without those PDFs).
 const EXPORT_PDF_FIELDS = { problem: 'problemSheets', work: 'submissions', marked: 'markedWork' };
 
 const pdfData = async blob => bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
@@ -1854,7 +1854,11 @@ async function exportTasks(full) {
     exportedAt: new Date().toISOString(),
     // PDF names come back from the PDFs themselves, so they're left out here
     courses: courses.map(({ files, ...c }) => c),
-    tasks: tasks.map(({ problemName, pdfName, markedName, problemRev, pdfRev, markedRev, ...t }) => t),
+    tasks: tasks.map(({ problemName, pdfName, markedName, problemRev, pdfRev, markedRev, ...t }) => {
+      if (full) return t;
+      const { pinned, ...shared } = t;
+      return { ...shared, status: null }; // Everyone starts with nothing done
+    }),
   };
   let included = 0;
   let missing = 0;
@@ -1876,19 +1880,17 @@ async function exportTasks(full) {
     }
   }
 
-  if (full) {
-    data.courseNotes = {};
-    for (const course of courses) {
-      for (const file of course.files || []) {
-        const key = noteKey(course, file);
-        const blob = await getPdf(key) || await remotePdf(key);
-        if (!blob) {
-          missing++;
-          continue;
-        }
-        (data.courseNotes[course.id] ||= []).push({ id: file.id, name: file.name, data: await pdfData(blob) });
-        included++;
+  data.courseNotes = {};
+  for (const course of courses) {
+    for (const file of course.files || []) {
+      const key = noteKey(course, file);
+      const blob = await getPdf(key) || await remotePdf(key);
+      if (!blob) {
+        missing++;
+        continue;
       }
+      (data.courseNotes[course.id] ||= []).push({ id: file.id, name: file.name, data: await pdfData(blob) });
+      included++;
     }
   }
 
@@ -1906,10 +1908,9 @@ async function exportTasks(full) {
   a.click();
   URL.revokeObjectURL(a.href);
 
-  const what = full ? 'PDF' : 'problem sheet';
   showMessage(`Exported ${tasks.length} task${tasks.length === 1 ? '' : 's'}` +
-    (included ? ` with ${included} ${what}${included === 1 ? '' : 's'}.` : '.') +
-    (missing ? ` ${missing} ${what}${missing === 1 ? '' : 's'} couldn't be found here and ` +
+    (included ? ` with ${included} PDF${included === 1 ? '' : 's'}.` : '.') +
+    (missing ? ` ${missing} PDF${missing === 1 ? '' : 's'} couldn't be found here and ` +
       `${missing === 1 ? "wasn't" : "weren't"} included: open the app on the device that added ` +
       `${missing === 1 ? 'it' : 'them'} so ${missing === 1 ? 'it' : 'they'} can sync, then try again.` : ''),
     missing > 0);
