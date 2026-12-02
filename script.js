@@ -94,9 +94,18 @@ function sheetColoursNow() {
 }
 
 // The colours of the page (the first setting happens in index.html, before anything is drawn)
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let themeFade;
 function applyTheme() {
   const theme = settings.theme === 'device' ? (deviceDark.matches ? 'dark' : 'light') : settings.theme;
-  document.documentElement.dataset.theme = theme;
+  const root = document.documentElement;
+  // A change of theme fades between the colours, rather than switching at once
+  if (root.dataset.theme && root.dataset.theme !== theme && !reduceMotion.matches) {
+    root.classList.add('theme-fade');
+    clearTimeout(themeFade);
+    themeFade = setTimeout(() => root.classList.remove('theme-fade'), 350);
+  }
+  root.dataset.theme = theme;
   // The phone's status bar and the installed app's title bar match the page
   document.querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', { light: '#faf9f5', dark: '#191919', classic: '#1e1e2e' }[theme]);
@@ -124,9 +133,50 @@ function useSettings(remote) {
   settings = settingsFrom(remote);
   storeSettings();
   applyTheme();
-  showSettings();
+  resizeSmoothly(() => showSettings(true));
 }
-function showSettings() {
+
+// Option bars: a highlight sits behind the picked option and slides to a newly picked one
+for (const group of settingGroups) {
+  group.prepend(Object.assign(document.createElement('span'), { className: 'segmented-pill', hidden: true }));
+  // Keeps room for the bold text of the picked option, so the bar never changes width
+  for (const b of group.querySelectorAll('button')) b.dataset.label = b.textContent;
+  // Puts it back in place when the bar first shows or its size changes (e.g. a narrower screen)
+  new ResizeObserver(() => movePill(group, false)).observe(group);
+}
+function movePill(group, slide) {
+  const pill = group.querySelector('.segmented-pill');
+  const b = group.querySelector('[aria-checked="true"]');
+  pill.hidden = !b || !group.offsetWidth;
+  if (pill.hidden) return;
+  pill.classList.toggle('still', !slide);
+  Object.assign(pill.style, {
+    left: b.offsetLeft + 'px',
+    top: b.offsetTop + 'px',
+    width: b.offsetWidth + 'px',
+    height: b.offsetHeight + 'px',
+  });
+}
+
+// Runs change(), then grows or shrinks the dialog to its new size smoothly instead of jumping,
+// fading in anything that appeared
+const settingsBox = settingsModal.querySelector('.modal-box');
+function resizeSmoothly(change) {
+  const shown = () => [...settingsBox.querySelectorAll('[hidden]')];
+  const hiddenBefore = new Set(shown());
+  const before = settingsBox.offsetHeight;
+  change();
+  if (reduceMotion.matches || settingsModal.hidden) return;
+  const after = settingsBox.offsetHeight;
+  if (before !== after) {
+    settingsBox.animate([{ height: before + 'px' }, { height: after + 'px' }], { duration: 240, easing: 'ease' });
+  }
+  for (const el of hiddenBefore) {
+    if (!el.hidden) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease' });
+  }
+}
+
+function showSettings(slide = false) {
   for (const group of settingGroups) {
     for (const b of group.querySelectorAll('button')) {
       b.setAttribute('aria-checked', String(b.dataset.value === settings[group.dataset.setting]));
@@ -138,6 +188,7 @@ function showSettings() {
   settingsModal.querySelector('.sheet-preview').hidden = !colours;
   if (colours) showSheetColours(colours);
   else sheetProblem.hidden = true;
+  for (const group of settingGroups) movePill(group, slide);
 }
 for (const group of settingGroups) {
   group.addEventListener('click', e => {
@@ -145,7 +196,7 @@ for (const group of settingGroups) {
     if (!b) return;
     settings[group.dataset.setting] = b.dataset.value;
     saveSettings();
-    showSettings();
+    resizeSmoothly(() => showSettings(true));
     applyTheme();
   });
 }
@@ -182,7 +233,7 @@ function showSheetColours(colours = sheetColours()) {
 }
 function pickSheetColours() {
   const colours = { bg: sheetBgInput.value.toLowerCase(), text: sheetTextInput.value.toLowerCase() };
-  showSheetColours(colours);
+  resizeSmoothly(() => showSheetColours(colours)); // The warning may come or go
   if (sheetColourProblem(colours)) return;
   settings.sheetBg = colours.bg;
   settings.sheetText = colours.text;

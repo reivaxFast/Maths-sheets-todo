@@ -1244,6 +1244,7 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .setting-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 /* A row of options where one is picked, e.g. Match device | Light | Dark | Classic */
 .segmented {
+    position: relative;
     display: inline-flex;
     flex-wrap: wrap;
     gap: 2px;
@@ -1253,12 +1254,27 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
     border-radius: 8px;
 }
 .segmented button {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
     padding: 0.4rem 0.8rem;
     font-size: 0.88rem;
     background: transparent;
     color: var(--text-2);
     border: none;
     border-radius: 6px;
+    transition: color 0.2s;
+}
+/* An invisible bold copy of the label holds the button at its bold width, so picking an
+   option (which turns it bold) doesn't make the bar wider */
+.segmented button::after {
+    content: attr(data-label);
+    font-weight: 600;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
 }
 .segmented button:hover { color: var(--strong); }
 .segmented button[aria-checked="true"] {
@@ -1266,6 +1282,16 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
     color: var(--on-accent);
     font-weight: 600;
 }
+/* With the sliding highlight in place (script.js), it shows the pick instead */
+.segmented:has(.segmented-pill:not([hidden])) button[aria-checked="true"] { background: transparent; }
+.segmented-pill {
+    position: absolute;
+    border-radius: 6px;
+    background: var(--accent);
+    transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease, background-color 0.3s;
+}
+.segmented-pill.still { transition: background-color 0.3s; }
+.segmented-pill[hidden] { display: none; }
 .setting-text .muted { color: var(--muted); font-size: 0.88rem; }
 /* Colours for dark sheets and notes */
 .sheet-colours { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
@@ -1308,3 +1334,19 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 
 /* Which version this is, at the bottom of Settings */
 .app-version { margin: 0.25rem 0 0; font-size: 0.8rem; text-align: center; color: var(--muted); }
+
+/* Dialogs fade in, rising slightly */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+.modal:not([hidden]) { animation: fade-in 0.18s ease; }
+.modal:not([hidden]) > .modal-box { animation: rise-in 0.22s ease; }
+
+/* Changing theme fades between the colours (script.js adds this class for a moment) */
+html.theme-fade, html.theme-fade *:not(.segmented-pill), html.theme-fade *::before, html.theme-fade *::after {
+    transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .segmented-pill, .segmented button { transition: none; }
+    .modal:not([hidden]), .modal:not([hidden]) > .modal-box { animation: none; }
+}
