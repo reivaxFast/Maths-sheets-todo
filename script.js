@@ -1811,7 +1811,7 @@ function showMessage(text, isError, action, seconds) {
 // Export / import
 //
 // Exports are .todo files: JSON holding courses, tasks and PDFs (base64). The one to share leaves
-// out progress, submissions and marked work. Older .json exports (a plain task array, or
+// out progress, submissions, marked work, and courses' submission file names and email text. Older .json exports (a plain task array, or
 // { tasks, courses }) still import as they are.
 
 const EXPORT_FORMAT = 'todo-export';
@@ -1853,7 +1853,12 @@ async function exportTasks(full) {
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     // PDF names come back from the PDFs themselves, so they're left out here
-    courses: courses.map(({ files, ...c }) => c),
+    courses: courses.map(({ files, ...c }) => {
+      if (full) return c;
+      // These usually have your name in them
+      const { fileFormat, emailSubject, emailBody, ...shared } = c;
+      return shared;
+    }),
     tasks: tasks.map(({ problemName, pdfName, markedName, problemRev, pdfRev, markedRev, ...t }) => {
       if (full) return t;
       const { pinned, ...shared } = t;
