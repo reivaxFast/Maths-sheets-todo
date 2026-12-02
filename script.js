@@ -95,22 +95,24 @@ function sheetColoursNow() {
 
 // The colours of the page (the first setting happens in index.html, before anything is drawn)
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let themeFade;
 function applyTheme() {
   const theme = settings.theme === 'device' ? (deviceDark.matches ? 'dark' : 'light') : settings.theme;
   const root = document.documentElement;
-  // A change of theme fades between the colours, rather than switching at once
-  if (root.dataset.theme && root.dataset.theme !== theme && !reduceMotion.matches) {
-    root.classList.add('theme-fade');
-    clearTimeout(themeFade);
-    themeFade = setTimeout(() => root.classList.remove('theme-fade'), 350);
+  const set = () => {
+    root.dataset.theme = theme;
+    // The phone's status bar and the installed app's title bar match the page
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', { light: '#faf9f5', dark: '#191919', classic: '#1e1e2e' }[theme]);
+    // Android app: dark status bar icons on the light theme, light ones otherwise
+    window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
+  };
+  // A change of theme crossfades the whole page at once (fading each colour separately made
+  // parts of the page flicker out of step). Browsers without view transitions switch at once.
+  if (root.dataset.theme && root.dataset.theme !== theme && document.startViewTransition && !reduceMotion.matches) {
+    document.startViewTransition(set);
+  } else {
+    set();
   }
-  root.dataset.theme = theme;
-  // The phone's status bar and the installed app's title bar match the page
-  document.querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', { light: '#faf9f5', dark: '#191919', classic: '#1e1e2e' }[theme]);
-  // Android app: dark status bar icons on the light theme, light ones otherwise
-  window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
 }
 applyTheme();
 deviceDark.addEventListener('change', applyTheme);

@@ -1341,10 +1341,8 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .modal:not([hidden]) { animation: fade-in 0.18s ease; }
 .modal:not([hidden]) > .modal-box { animation: rise-in 0.22s ease; }
 
-/* Changing theme fades between the colours (script.js adds this class for a moment) */
-html.theme-fade, html.theme-fade *:not(.segmented-pill), html.theme-fade *::before, html.theme-fade *::after {
-    transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease !important;
-}
+/* Changing theme crossfades the whole page (a view transition, started in script.js) */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.3s; }
 
 @media (prefers-reduced-motion: reduce) {
     .segmented-pill, .segmented button { transition: none; }
