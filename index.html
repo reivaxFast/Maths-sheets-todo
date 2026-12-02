@@ -146,6 +146,20 @@
                 </div>
                 <p id="sheet-colours-problem" class="setting-problem" role="alert" hidden></p>
             </div>
+            <div class="setting email-template">
+                <div class="setting-text">
+                    <strong>Email template</strong>
+                    <span class="muted">What Draft email writes. Add your name at the end to sign off with it. Courses with their own email text keep it.</span>
+                </div>
+                <div>
+                    <input id="default-email-subject" type="text" maxlength="200" aria-label="Subject">
+                    <textarea id="default-email-body" rows="7" maxlength="2000" aria-label="Message"></textarea>
+                    <div id="default-email-tags" class="email-help"></div>
+                    <div id="default-email-example-label" class="email-help"></div>
+                    <pre id="default-email-example" class="email-example"></pre>
+                </div>
+                <button id="default-email-reset" class="link-btn" type="button">Reset</button>
+            </div>
             <p id="app-version" class="app-version muted"></p>
         </div>
     </div>

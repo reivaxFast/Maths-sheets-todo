@@ -42,6 +42,10 @@ function settingsFrom(saved) {
   for (const [name, choices] of Object.entries(SETTING_CHOICES)) {
     if (!choices.includes(s[name])) s[name] = choices[0];
   }
+  // The email template, kept only where it differs from the built-in one
+  for (const name of ['emailSubject', 'emailBody']) {
+    if (typeof s[name] !== 'string' || !s[name].trim()) delete s[name];
+  }
   if (typeof s.changedAt !== 'number') s.changedAt = 0; // When last changed, so the newest wins in sync
   return s;
 }
@@ -193,6 +197,7 @@ function showSettings(slide = false) {
   settingsModal.querySelector('.sheet-preview').hidden = !colours;
   if (colours) showSheetColours(colours);
   else sheetProblem.hidden = true;
+  showEmailTemplate();
   for (const group of settingGroups) movePill(group, slide);
 }
 for (const group of settingGroups) {
@@ -251,6 +256,42 @@ document.getElementById('sheet-colours-reset').addEventListener('click', () => {
   sheetTextInput.value = DEFAULT_SHEET_COLOURS.text;
   pickSheetColours();
 });
+
+// The email template for courses without their own (see defaultEmailSubject)
+const templateSubject = document.getElementById('default-email-subject');
+const templateBody = document.getElementById('default-email-body');
+const templateReset = document.getElementById('default-email-reset');
+function showEmailTemplate() {
+  // A field being typed in is left alone, e.g. when settings arrive from another device
+  if (document.activeElement !== templateSubject) templateSubject.value = defaultEmailSubject();
+  if (document.activeElement !== templateBody) templateBody.value = defaultEmailBody();
+  templateReset.hidden = !settings.emailSubject && !settings.emailBody;
+  const { name, tutor, email } = courses[0] || { name: 'Analysis I', tutor: 'Dr Jane Smith', email: 'jane.smith@example.com' };
+  const course = { name, tutor };
+  const groups = [{ course, sheets: ['3', '4'] }];
+  document.getElementById('default-email-tags').textContent = `Tags: ${EMAIL_TAGS}`;
+  document.getElementById('default-email-example-label').textContent = `Example for ${name} sheets 3 and 4:`;
+  document.getElementById('default-email-example').textContent =
+    `To: ${email}
+Subject: ${emailSubject(course, groups)}
+
+${emailBody(course, groups)}`;
+}
+function setEmailTemplate(subject, body) {
+  const set = (name, text, builtIn) => {
+    if (text && text !== builtIn) settings[name] = text;
+    else delete settings[name];
+  };
+  set('emailSubject', subject.trim(), DEFAULT_EMAIL_SUBJECT);
+  set('emailBody', body.trim(), DEFAULT_EMAIL_BODY);
+  saveSettings();
+  showEmailTemplate();
+}
+for (const field of [templateSubject, templateBody]) {
+  field.addEventListener('input', () => setEmailTemplate(templateSubject.value, templateBody.value));
+  field.addEventListener('blur', showEmailTemplate); // Left empty: the built-in text comes back
+}
+templateReset.addEventListener('click', () => setEmailTemplate('', ''));
 
 document.getElementById('app-version').textContent = typeof APP_VERSION === 'string' ? `Version ${APP_VERSION}` : '';
 const closeSettings = () => (settingsModal.hidden = true);
@@ -653,10 +694,13 @@ function pdfName(task, kind) {
   return uploaded;
 }
 
-// Email templates. Each course can set its own subject and body; these are used otherwise.
+// Email templates. Each course can set its own subject and body. Otherwise the ones in Settings
+// are used, which start as these.
 // Tags are filled in when the email is drafted (case doesn't matter).
 const DEFAULT_EMAIL_SUBJECT = '{Course} – {SheetLabel}';
 const DEFAULT_EMAIL_BODY = 'Dear {TutorFirstName},\n\nPlease find attached my work for {SheetLabel}.\n\nBest wishes,';
+const defaultEmailSubject = () => settings.emailSubject || DEFAULT_EMAIL_SUBJECT;
+const defaultEmailBody = () => settings.emailBody || DEFAULT_EMAIL_BODY;
 const EMAIL_TAGS = '{TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
 const TITLES = /^(dr|prof|professor|mr|mrs|ms|miss|mx|sir|dame)\.?$/i;
 
@@ -716,9 +760,9 @@ function fillTemplate(template, course, groups, combined = false) {
 }
 
 const emailSubject = (course, groups, combined) =>
-  fillTemplate(course.emailSubject || DEFAULT_EMAIL_SUBJECT, course, groups, combined);
+  fillTemplate(course.emailSubject || defaultEmailSubject(), course, groups, combined);
 const emailBody = (course, groups, combined) =>
-  fillTemplate(course.emailBody || DEFAULT_EMAIL_BODY, course, groups, combined);
+  fillTemplate(course.emailBody || defaultEmailBody(), course, groups, combined);
 
 // Name for several sheets merged into one PDF: the course's format with {sheet} as "1_2"
 function combinedFileName(course, sheets) {
@@ -1334,6 +1378,7 @@ const courseForm = document.getElementById('course-form');
 let pickNewCourse = false;
 
 function openCourses(fromPicker) {
+  renderCourses(); // The default email shown may have changed in Settings
   pickNewCourse = fromPicker;
   coursesModal.hidden = false;
   if (fromPicker || courses.length === 0) document.getElementById('course-name').focus();
@@ -1505,12 +1550,12 @@ function renderCourses() {
     summary.textContent = course.emailSubject || course.emailBody ? 'Email (customised)' : 'Email';
     const subject = document.createElement('input');
     subject.type = 'text';
-    subject.placeholder = DEFAULT_EMAIL_SUBJECT;
+    subject.placeholder = defaultEmailSubject();
     subject.value = course.emailSubject || '';
     subject.title = 'Subject. Leave empty for the default shown in grey.';
     const body = document.createElement('textarea');
     body.rows = 6;
-    body.placeholder = DEFAULT_EMAIL_BODY;
+    body.placeholder = defaultEmailBody();
     body.value = course.emailBody || '';
     body.title = 'Message. Leave empty for the default shown in grey.';
     const help = document.createElement('div');

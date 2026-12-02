@@ -834,7 +834,7 @@ body.has-selection #message {
     color: var(--link);
     padding: 0.2rem 0;
 }
-.course-email input, .course-email textarea {
+.course-email input, .course-email textarea, .email-template input, .email-template textarea {
     display: block;
     box-sizing: border-box;
     width: 100%;
@@ -1348,6 +1348,12 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .setting-problem[hidden], .sheet-colours[hidden], .sheet-preview[hidden] { display: none; }
 .setting .segmented { align-self: flex-start; }
 @media (max-width: 420px) { .segmented button { padding: 0.4rem 0.55rem; font-size: 0.85rem; } }
+
+.email-template { font-size: 0.9rem; }
+.email-template .setting-text { font-size: 1rem; }
+.email-template > div { min-width: 0; }
+.email-template .link-btn { align-self: flex-start; }
+.email-template .link-btn[hidden] { display: none; }
 
 /* Which version this is, at the bottom of Settings */
 .app-version { margin: 0.25rem 0 0; font-size: 0.8rem; text-align: center; color: var(--muted); }
