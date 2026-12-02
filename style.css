@@ -1381,6 +1381,7 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .export-intro:last-child { margin-bottom: 0; }
 
 .name-fields { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.name-fields #initials { flex: 0 1 6.5rem; }
 .name-fields input {
     flex: 1 1 10rem;
     min-width: 0;

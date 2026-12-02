@@ -56,7 +56,7 @@ function settingsFrom(saved) {
     s.reminderUnit = 'hours';
   }
   if (typeof s.reminderSince !== 'number') s.reminderSince = 0; // When the time was picked
-  for (const name of ['firstName', 'lastName']) {
+  for (const name of ['firstName', 'lastName', 'initials']) {
     if (typeof s[name] !== 'string') s[name] = '';
   }
   // The email template, kept only where it differs from the built-in one
@@ -159,13 +159,13 @@ function saveSettings() {
 }
 // Settings changed on another device
 function useSettings(remote) {
-  const { firstName, lastName } = settings;
+  const { firstName, lastName, initials } = settings;
   settings = settingsFrom(remote);
   storeSettings();
   applyTheme();
   applyClaude();
   // The name is part of submissions' file names
-  if (settings.firstName !== firstName || settings.lastName !== lastName) render();
+  if (settings.firstName !== firstName || settings.lastName !== lastName || settings.initials !== initials) render();
   else updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
@@ -291,17 +291,23 @@ document.getElementById('sheet-colours-reset').addEventListener('click', () => {
   pickSheetColours();
 });
 
-// Your name, for the {FirstName} and {LastName} tags (see fillOwnName)
-const nameInputs = { firstName: document.getElementById('first-name'), lastName: document.getElementById('last-name') };
+// Your name, for the {FirstName}, {LastName} and {Initials} tags (see fillOwnName)
+const nameInputs = {
+  firstName: document.getElementById('first-name'),
+  lastName: document.getElementById('last-name'),
+  initials: document.getElementById('initials'),
+};
 function showName() {
   for (const [name, input] of Object.entries(nameInputs)) {
     if (document.activeElement !== input) input.value = settings[name];
   }
+  nameInputs.initials.placeholder = ownInitials() || 'Initials'; // Those used if it's left empty
 }
 for (const [name, input] of Object.entries(nameInputs)) {
   input.addEventListener('input', () => {
     settings[name] = input.value.trim();
     saveSettings();
+    showName();
     showEmailTemplate();
     render(); // Submissions' file names
   });
@@ -772,12 +778,19 @@ function taskTitle(task) {
   return `${courseOf(task)?.name || 'No course'} – Sheet ${task.sheet}`;
 }
 
-// {FirstName} and {LastName} (or {Surname}), in file names and email text, are your name from
-// Settings. One that isn't set leaves its tag showing, and emails can't be drafted until it is.
-const NAME_TAGS = /\{\s*(first\s*name|last\s*name|surname)\s*\}/gi;
+// Your initials: those typed in Settings, or the first letter of each of your names
+const ownInitials = () => settings.initials || (settings.firstName && settings.lastName
+  ? `${settings.firstName} ${settings.lastName}`.split(/\s+/).map(w => [...w][0].toUpperCase()).join('')
+  : '');
+
+// {FirstName}, {LastName} (or {Surname}) and {Initials}, in file names and email text, are yours
+// from Settings. One that isn't set leaves its tag showing, and emails can't be drafted until it is.
+const NAME_TAGS = /\{\s*(first\s*name|last\s*name|surname|initials)\s*\}/gi;
 const fillOwnName = text => text.replace(NAME_TAGS, (tag, word) =>
-  (/^first/i.test(word) ? settings.firstName : settings.lastName) || tag);
+  (/^first/i.test(word) ? settings.firstName : /^initials/i.test(word) ? ownInitials() : settings.lastName) || tag);
 const needsName = text => fillOwnName(text || '').search(NAME_TAGS) !== -1;
+
+const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The reverse, for sharing: your name written out in a file name or email text becomes the tags,
 // so whoever imports it gets theirs. Only whole names ("Sam" isn't replaced in "Samples"),
@@ -785,10 +798,14 @@ const needsName = text => fillOwnName(text || '').search(NAME_TAGS) !== -1;
 function withNameTags(text) {
   for (const [name, tag] of [[settings.firstName, '{FirstName}'], [settings.lastName, '{LastName}']]) {
     if (name.length < 2) continue;
-    const whole = new RegExp(`(?<!\\p{L})${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{Ll})`, 'gu');
+    const whole = new RegExp(`(?<!\\p{L})${escapeRegExp(name)}(?!\\p{Ll})`, 'gu');
     text = text.split(/(\{[^{}]*\})/).map((part, i) => (i % 2 ? part : part.replace(whole, tag))).join('');
   }
-  return text;
+  // Initials only if they were typed in Settings, and standing alone: ones worked out from a name
+  // could be an ordinary word or a course code
+  if (settings.initials.length < 2) return text;
+  const alone = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(settings.initials)}(?![\\p{L}\\p{N}])`, 'gu');
+  return text.split(/(\{[^{}]*\})/).map((part, i) => (i % 2 ? part : part.replace(alone, '{Initials}'))).join('');
 }
 
 // A course's file name format, e.g. "{FirstName}_{LastName}_IntroCalculus_{sheet}.pdf".
@@ -821,7 +838,7 @@ const DEFAULT_EMAIL_SUBJECT = '{Course} – {SheetLabel}';
 const DEFAULT_EMAIL_BODY = 'Dear {TutorFirstName},\n\nPlease find attached my work for {SheetLabel}.\n\nBest wishes,';
 const defaultEmailSubject = () => settings.emailSubject || DEFAULT_EMAIL_SUBJECT;
 const defaultEmailBody = () => settings.emailBody || DEFAULT_EMAIL_BODY;
-const EMAIL_TAGS = '{FirstName} {LastName} (yours, from Settings) {TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
+const EMAIL_TAGS = '{FirstName} {LastName} {Initials} (yours, from Settings) {TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
 const TITLES = /^(dr|prof|professor|mr|mrs|ms|miss|mx|sir|dame)\.?$/i;
 
 // "Dr Jane Smith" → { first: 'Jane', surname: 'Smith' }. With only one name besides a
@@ -865,6 +882,7 @@ function fillTemplate(template, course, groups, combined = false) {
     firstname: settings.firstName || undefined,
     lastname: settings.lastName || undefined,
     surname: settings.lastName || undefined,
+    initials: ownInitials() || undefined,
     course: joinList(groups.map(g => g.course.name)),
     // With several courses each sheet number needs its course, so these match {SheetLabel}
     sheets: single ? joinSheets(groups[0].sheets) : describeSheets(groups),
@@ -1365,7 +1383,7 @@ async function draftEmail(picked, combined = false) {
   const texts = [course.emailSubject || defaultEmailSubject(), course.emailBody || defaultEmailBody(),
     ...groups.map(g => g.course.fileFormat)];
   if (texts.some(needsName)) {
-    showMessage('Add your first and last name in Settings first: this email or its file names use them.', true);
+    showMessage('Add your name in Settings first: this email or its file names use it.', true);
     return;
   }
   // Attached course by course, in sheet order
@@ -1710,7 +1728,7 @@ function renderCourses() {
     format.type = 'text';
     format.className = 'course-format';
     format.placeholder = 'Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf';
-    format.title = '{sheet} is replaced with the sheet number, and {FirstName} and {LastName} with your name from Settings. HTML and Python submissions keep their own extension (.html, .py)';
+    format.title = '{sheet} is replaced with the sheet number, and {FirstName}, {LastName} and {Initials} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)';
     format.value = course.fileFormat || '';
     const preview = document.createElement('div');
     preview.className = 'format-preview';
