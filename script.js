@@ -10,10 +10,13 @@ const dueInput = document.getElementById('task-due');
 const timeInput = document.getElementById('task-time');
 const courseSelect = document.getElementById('task-course');
 // Only submitted tasks move to their own section; completed ones stay in the list (shown green)
-const SECTIONS = ['incomplete', 'submitted'];
+// Pinned tasks (task.pinned) sit at the top whatever their status; the section shows only when
+// there are some
+const SECTIONS = ['pinned', 'incomplete', 'submitted'];
 const NEW_COURSE = '__new';
 
 function sectionOf(task) {
+  if (task.pinned) return 'pinned';
   return task.status === 'submitted' ? 'submitted' : 'incomplete';
 }
 
@@ -973,6 +976,7 @@ function render() {
     document.getElementById('list-' + section).append(li);
   }
 
+  document.getElementById('section-pinned').hidden = counts.pinned === 0;
   for (const section of SECTIONS) {
     document.getElementById('count-' + section).textContent = counts[section];
     if (counts[section] === 0) {
@@ -998,6 +1002,7 @@ const selectionBar = document.getElementById('selection-bar');
 const selectionText = document.getElementById('selection-text');
 const draftBtn = document.getElementById('draft-email-btn');
 const combinedBtn = document.getElementById('draft-combined-btn');
+const pinBtn = document.getElementById('pin-btn');
 
 function selectedTasks() {
   return tasks.filter(t => selected.has(t.id));
@@ -1010,8 +1015,13 @@ function renderSelection() {
   selectionBar.hidden = picked.length === 0;
   document.body.classList.toggle('has-selection', picked.length > 0);
   if (!picked.length) return;
+  // Unpins if every ticked task is pinned already, otherwise pins them all
+  const unpin = picked.every(t => t.pinned);
+  pinBtn.textContent = unpin ? '📌 Unpin' : '📌 Pin to top';
+  pinBtn.title = unpin ? 'Put them back in their own lists' : 'Keep them at the top, even once submitted';
 
   const plan = planEmail(picked);
+  // Pinning doesn't need a tutor, so a problem with emailing only stops the email buttons
   selectionText.textContent = plan.problem ||
     `${picked.length} selected · ${joinList(plan.groups.map(g => g.course.name))} · to ${plan.course.tutor}`;
   selectionBar.classList.toggle('problem', !!plan.problem);
@@ -1055,6 +1065,18 @@ document.getElementById('clear-selection-btn').addEventListener('click', () => {
   render();
 });
 draftBtn.addEventListener('click', () => draftEmail(selectedTasks()));
+pinBtn.addEventListener('click', () => {
+  const picked = selectedTasks();
+  const pin = !picked.every(t => t.pinned);
+  for (const t of picked) {
+    if (pin) t.pinned = true;
+    else delete t.pinned;
+  }
+  selected.clear();
+  save();
+  render();
+  showMessage(`📌 ${picked.length === 1 ? taskTitle(picked[0]) : `${picked.length} tasks`} ${pin ? 'pinned to the top' : 'unpinned'}`);
+});
 combinedBtn.addEventListener('click', () => draftEmail(selectedTasks(), true));
 
 // Builds the email from the course's template with each task's submission attached (under

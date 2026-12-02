@@ -793,6 +793,14 @@ h2 {
 }
 #draft-combined-btn[hidden] { display: none; }
 #draft-combined-btn:disabled { opacity: 0.6; cursor: wait; }
+#pin-btn {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-weight: 600;
+}
+#pin-btn:hover { border-color: var(--accent); }
+section[hidden] { display: none; }
 #clear-selection-btn {
     background: transparent;
     color: var(--text-2);
