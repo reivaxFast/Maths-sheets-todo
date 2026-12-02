@@ -1017,7 +1017,7 @@ function renderSelection() {
   if (!picked.length) return;
   // Unpins if every ticked task is pinned already, otherwise pins them all
   const unpin = picked.every(t => t.pinned);
-  pinBtn.textContent = unpin ? '📌 Unpin' : '📌 Pin to top';
+  pinBtn.textContent = unpin ? 'Unpin' : 'Pin to top';
   pinBtn.title = unpin ? 'Put them back in their own lists' : 'Keep them at the top, even once submitted';
   deleteTasksBtn.title = picked.length === 1 ? 'Delete this task' : `Delete these ${picked.length} tasks`;
 
@@ -1081,7 +1081,7 @@ pinBtn.addEventListener('click', () => {
   selected.clear();
   save();
   render();
-  showMessage(`📌 ${picked.length === 1 ? taskTitle(picked[0]) : `${picked.length} tasks`} ${pin ? 'pinned to the top' : 'unpinned'}`);
+  showMessage(`${picked.length === 1 ? taskTitle(picked[0]) : `${picked.length} tasks`} ${pin ? 'pinned to the top' : 'unpinned'}`);
 });
 combinedBtn.addEventListener('click', () => draftEmail(selectedTasks(), true));
 

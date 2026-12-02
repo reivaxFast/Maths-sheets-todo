@@ -755,12 +755,9 @@ h2 {
     justify-content: center;
     gap: 0.5rem 1.25rem;
     box-sizing: border-box;
-    /* A fixed size, growing only when the text needs more room, up to a little narrower than the
-       tasks. After that the text wraps, and in a narrow window the buttons go on their own line. */
-    --widest: calc(min(1200px, 100% - 4rem) - 2rem);
-    width: max-content;
-    min-width: min(50rem, var(--widest));
-    max-width: var(--widest);
+    /* Always the same size whatever's in it: a little narrower than the tasks (2rem each side).
+       Text too long for one line wraps; in a narrow window the buttons go on their own line. */
+    width: calc(min(1200px, 100% - 4rem) - 4rem);
     padding: 0.6rem 0.75rem 0.6rem 1rem;
     background: var(--surface);
     border: 1px solid var(--accent);
@@ -869,7 +866,7 @@ body.has-selection #message {
 
 @media (max-width: 640px) {
     .task-pick { align-self: flex-start; margin-top: 0.2rem; }
-    #selection-bar { width: calc(100% - 2rem); min-width: 0; max-width: none; }
+    #selection-bar { width: calc(100% - 2rem); }
     #selection-text { flex: 1 1 100%; }
     #selection-actions { flex: 1 1 100%; flex-wrap: wrap; }
     #selection-bar button { flex: 1; }
