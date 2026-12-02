@@ -20,27 +20,78 @@ function sectionOf(task) {
 let tasks = load('tasks');
 let courses = load('courses');
 
-// Settings, kept on this device only
+// Settings. Kept on this device, and in the account when signed in to sync (see sync.js)
 const SETTINGS_STORAGE = 'settings';
+// theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
+// sheets, the colours lecture notes and problem sheets open in: 'light' (as they are), 'dark',
+// 'device' (dark when the device is in dark mode) or 'custom' (sheetBg and sheetText)
+const SETTING_CHOICES = { theme: ['device', 'light', 'dark', 'classic'], sheets: ['light', 'dark', 'device', 'custom'] };
+// Fills in anything missing or unknown, and carries over settings from older versions
+function settingsFrom(saved) {
+  const s = saved && typeof saved === 'object' ? { ...saved } : {};
+  if (s.sheets === undefined) {
+    // 1.10.3 called it darkSheets (off, on, device); 1.10.0–1.10.2 called it darkPdfs, and
+    // saved "match device" without it being picked, so only a deliberate "on" carries over
+    s.sheets = { on: 'dark', device: 'device' }[s.darkSheets] || (s.darkPdfs === 'on' ? 'dark' : 'light');
+  }
+  delete s.darkSheets;
+  delete s.darkPdfs;
+  for (const [name, choices] of Object.entries(SETTING_CHOICES)) {
+    if (!choices.includes(s[name])) s[name] = choices[0];
+  }
+  if (typeof s.changedAt !== 'number') s.changedAt = 0; // When last changed, so the newest wins in sync
+  return s;
+}
 let settings = {};
 try {
-  settings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE)) || {};
+  settings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE));
 } catch {}
-
-// theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
-// darkSheets: 'off' (as they are), 'on', or 'device' (dark when the device is in dark mode).
-// Off unless changed in Settings.
-const SETTING_DEFAULTS = { theme: 'device', darkSheets: 'off' };
-// 1.10.0–1.10.2 called it darkPdfs and saved "match device" without it being picked, so only
-// a deliberate "Always" carries over
-if (settings.darkPdfs === 'on') settings.darkSheets = 'on';
-delete settings.darkPdfs;
-for (const [name, value] of Object.entries(SETTING_DEFAULTS)) {
-  if (typeof settings[name] !== 'string') settings[name] = value;
+settings = settingsFrom(settings);
+// The colours dark sheets and notes open in (Settings)
+const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const DEFAULT_SHEET_COLOURS = { bg: '#191919', text: '#e6e6e6' };
+const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+const sheetColours = () => ({
+  bg: isHex(settings.sheetBg) ? settings.sheetBg.toLowerCase() : DEFAULT_SHEET_COLOURS.bg,
+  text: isHex(settings.sheetText) ? settings.sheetText.toLowerCase() : DEFAULT_SHEET_COLOURS.text,
+});
+// A colour on the page after recolouring (see darkPdf): text + (background − text)·c
+function recolour(rgb, { bg, text }) {
+  const B = hexToRgb(bg);
+  const T = hexToRgb(text);
+  return rgb.map((c, i) => T[i] + (B[i] - T[i]) * c);
 }
+const rgbToHex = rgb => '#' + rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+
+// Why two colours can't be used, or null if they can. Graphs need every channel: if the
+// background and text are close in, say, blue, then everything that differs only in blue
+// (a blue line and the black text) comes out nearly the same colour.
+const MIN_CHANNEL_GAP = 96 / 255;
+function sheetColourProblem({ bg, text }) {
+  const B = hexToRgb(bg);
+  const T = hexToRgb(text);
+  const luminance = rgb => {
+    const [r, g, b] = rgb.map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [hi, lo] = [luminance(B), luminance(T)].sort((a, b) => b - a);
+  if ((hi + 0.05) / (lo + 0.05) < 4.5) return 'The text would be hard to read on that background. Pick colours with more contrast.';
+  const names = ['red', 'green', 'blue'];
+  const close = names.filter((_, i) => Math.abs(B[i] - T[i]) < MIN_CHANNEL_GAP);
+  if (close.length) {
+    return `With these colours, ${close.join(' and ')} graphs in your notes would look almost the same as the text. ` +
+      `Pick a background and text that differ more in ${close.length > 1 ? 'those colours' : 'that colour'}.`;
+  }
+  return null;
+}
+
 const deviceDark = matchMedia('(prefers-color-scheme: dark)');
-// Whether lecture notes and problem sheets open dark right now
-const darkPdfsOn = () => settings.darkSheets === 'on' || (settings.darkSheets === 'device' && deviceDark.matches);
+// The colours lecture notes and problem sheets open in right now, or null to open them as they are
+function sheetColoursNow() {
+  if (settings.sheets === 'custom') return sheetColours();
+  if (settings.sheets === 'dark' || (settings.sheets === 'device' && deviceDark.matches)) return DEFAULT_SHEET_COLOURS;
+  return null;
+}
 
 // The colours of the page (the first setting happens in index.html, before anything is drawn)
 function applyTheme() {
@@ -57,25 +108,94 @@ deviceDark.addEventListener('change', applyTheme);
 
 const settingsModal = document.getElementById('settings-modal');
 const settingGroups = [...settingsModal.querySelectorAll('.segmented')];
+const storeSettings = () => {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE, JSON.stringify(settings));
+  } catch {}
+};
+// After a change here: kept on this device and sent to the account (sync.js)
+function saveSettings() {
+  settings.changedAt = Date.now();
+  storeSettings();
+  if (typeof pushSettings === 'function') pushSettings();
+}
+// Settings changed on another device
+function useSettings(remote) {
+  settings = settingsFrom(remote);
+  storeSettings();
+  applyTheme();
+  showSettings();
+}
 function showSettings() {
   for (const group of settingGroups) {
     for (const b of group.querySelectorAll('button')) {
       b.setAttribute('aria-checked', String(b.dataset.value === settings[group.dataset.setting]));
     }
   }
+  // The colour pickers are for Custom; the preview shows any choice that changes the colours
+  settingsModal.querySelector('.sheet-colours').hidden = settings.sheets !== 'custom';
+  const colours = settings.sheets === 'light' ? null : settings.sheets === 'custom' ? sheetColours() : DEFAULT_SHEET_COLOURS;
+  settingsModal.querySelector('.sheet-preview').hidden = !colours;
+  if (colours) showSheetColours(colours);
+  else sheetProblem.hidden = true;
 }
 for (const group of settingGroups) {
   group.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
     settings[group.dataset.setting] = b.dataset.value;
-    try {
-      localStorage.setItem(SETTINGS_STORAGE, JSON.stringify(settings));
-    } catch {}
+    saveSettings();
     showSettings();
     applyTheme();
   });
 }
+// Background and text colours for dark sheets and notes. Colours that would make text hard to
+// read, or graphs in the notes blend in, are shown in the preview but not saved.
+const sheetBgInput = document.getElementById('sheet-bg');
+const sheetTextInput = document.getElementById('sheet-text');
+const sheetProblem = document.getElementById('sheet-colours-problem');
+
+// A small page: a heading, lines of text, and a graph in the colours notes usually use
+const PREVIEW_GRAPH = [[0.84, 0.15, 0.16], [0.12, 0.47, 0.71], [0.17, 0.63, 0.17], [1, 0.5, 0.05]];
+function previewPage(map) {
+  const c = rgb => rgbToHex(map(rgb));
+  const ink = c([0, 0, 0]);
+  const lines = [22, 28, 34].map((y, i) => `<rect x="8" y="${y}" width="${[44, 40, 30][i]}" height="2.4" rx="1" fill="${ink}"/>`).join('');
+  const curves = ['M62 52 Q72 18 82 34 T104 22', 'M62 40 Q76 54 90 30 T104 46', 'M62 30 L72 44 L84 26 L104 36', 'M62 48 C74 48 80 20 104 18']
+    .map((d, i) => `<path d="${d}" fill="none" stroke="${c(PREVIEW_GRAPH[i])}" stroke-width="2.2" stroke-linecap="round"/>`).join('');
+  return `<svg viewBox="0 0 112 64" role="img" aria-hidden="true">
+    <rect width="112" height="64" fill="${c([1, 1, 1])}"/>
+    <text x="8" y="14" font-family="Georgia, serif" font-size="9" font-weight="600" fill="${ink}">Analysis I</text>
+    ${lines}
+    <path d="M60 6 V56 H106" fill="none" stroke="${ink}" stroke-width="1"/>
+    ${curves}
+  </svg>`;
+}
+function showSheetColours(colours = sheetColours()) {
+  sheetBgInput.value = colours.bg;
+  sheetTextInput.value = colours.text;
+  document.getElementById('sheet-preview-before').innerHTML = previewPage(rgb => rgb);
+  document.getElementById('sheet-preview-after').innerHTML = previewPage(rgb => recolour(rgb, colours));
+  const problem = sheetColourProblem(colours);
+  sheetProblem.textContent = problem ? `${problem} These colours aren't saved.` : '';
+  sheetProblem.hidden = !problem;
+}
+function pickSheetColours() {
+  const colours = { bg: sheetBgInput.value.toLowerCase(), text: sheetTextInput.value.toLowerCase() };
+  showSheetColours(colours);
+  if (sheetColourProblem(colours)) return;
+  settings.sheetBg = colours.bg;
+  settings.sheetText = colours.text;
+  saveSettings();
+}
+sheetBgInput.addEventListener('input', pickSheetColours);
+sheetTextInput.addEventListener('input', pickSheetColours);
+document.getElementById('sheet-colours-reset').addEventListener('click', () => {
+  sheetBgInput.value = DEFAULT_SHEET_COLOURS.bg;
+  sheetTextInput.value = DEFAULT_SHEET_COLOURS.text;
+  pickSheetColours();
+});
+
 const closeSettings = () => (settingsModal.hidden = true);
 document.getElementById('settings-btn').addEventListener('click', () => {
   showSettings();
@@ -393,9 +513,10 @@ async function openPdf(key, name, darkable = false) {
     showCodeFile(name, await blob.text());
     return;
   }
-  if (darkable && darkPdfsOn()) {
+  const colours = darkable && sheetColoursNow();
+  if (colours) {
     try {
-      blob = await darkPdf(key, blob);
+      blob = await darkPdf(key, blob, colours);
     } catch {
       showMessage(`Couldn't make a dark copy of ${name} (it may be password-protected), so it opens as it is.`, true);
     }
@@ -579,16 +700,28 @@ async function mergePdfs(blobs) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-// Dark mode for lecture notes and problem sheets (Settings). Each page gets a white page behind
-// it and two blend-mode layers over it: Multiply by 205/255, then Difference with 230/255. Every
-// colour c becomes 230/255 − (205/255)·c, so white paper turns #191919 and black text #E6E6E6
-// (other colours are inverted the same way). The text stays real text: sharp and selectable.
+// Dark mode for lecture notes and problem sheets (Settings), in the colours chosen there.
+// Every colour c on the page (each of red, green and blue, from 0 to 1) becomes
+// text + (background − text)·c, so white paper turns the background colour, black text the text
+// colour, and coloured graphs move along with them, staying as distinct as the colours allow
+// (Settings refuses colours that would merge them; see sheetColourProblem).
+// This is done with blend-mode layers over each page, so the text stays sharp and selectable:
+//   1. Difference with 1, in channels where the background is the lighter one (else 0: no change)
+//   2. Multiply by |background − text|
+//   3. Difference with the lighter of the two
+// e.g. #191919 on #E6E6E6 text: Multiply by 205/255, then Difference with 230/255.
 // Dark copies are kept until the app closes, so opening the same notes again is instant.
 const darkCopies = new Map();
-async function darkPdf(key, blob) {
-  const id = `${key}|${blob.size}`;
+const pdfRgb = rgb => rgb.map(v => v.toFixed(6)).join(' ');
+async function darkPdf(key, blob, { bg, text } = sheetColours()) {
+  const id = `${key}|${blob.size}|${bg}|${text}`;
   if (darkCopies.has(id)) return darkCopies.get(id);
-  showMessage('Making a dark copy…');
+  showMessage('Recolouring…');
+  const B = hexToRgb(bg);
+  const T = hexToRgb(text);
+  const flip = B.map((b, i) => (b > T[i] ? 1 : 0));
+  const scale = B.map((b, i) => Math.abs(b - T[i]));
+  const lighter = B.map((b, i) => Math.max(b, T[i]));
   await loadPdfLib();
   const { PDFDocument } = window.PDFLib;
   const doc = await PDFDocument.load(await blob.arrayBuffer(), { updateMetadata: false });
@@ -603,8 +736,9 @@ async function darkPdf(key, blob) {
     const d = page.node.newExtGState('DarkDifference', difference);
     // The page's own drawing is wrapped in q … Q, so nothing it leaves set affects the layers
     const before = ctx.register(ctx.flateStream(`q 1 1 1 rg ${box} Q q\n`));
-    const after = ctx.register(ctx.flateStream(`\nQ q ${m} gs 0.803922 0.803922 0.803922 rg ${box} Q ` +
-      `q ${d} gs 0.901961 0.901961 0.901961 rg ${box} Q\n`));
+    const after = ctx.register(ctx.flateStream('\nQ ' +
+      (flip.some(Boolean) ? `q ${d} gs ${pdfRgb(flip)} rg ${box} Q ` : '') +
+      `q ${m} gs ${pdfRgb(scale)} rg ${box} Q q ${d} gs ${pdfRgb(lighter)} rg ${box} Q\n`));
     if (!page.node.wrapContentStreams(before, after)) {
       page.node.addContentStream(before);
       page.node.addContentStream(after);

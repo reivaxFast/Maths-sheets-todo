@@ -142,6 +142,7 @@ async function pullAndPush() {
   showSyncStatus();
   try {
     const changed = await pull();
+    await pullSettings().catch(() => {});
     if (user) {
       syncError = false;
       save(); // Saves what arrived and sends anything not sent yet
@@ -292,6 +293,28 @@ async function remotePdf(key) {
 
 // Starting and stopping
 
+// Settings live in the account itself (its user metadata). Whichever device changed them last
+// wins. A device that changes them tells the others over the live connection to fetch them.
+let settingsTimer;
+function pushSettings() {
+  if (!user) return;
+  clearTimeout(settingsTimer); // Colour pickers change many times a second while dragged
+  settingsTimer = setTimeout(async () => {
+    const sent = { ...settings };
+    const { error } = await cloud.auth.updateUser({ data: { settings: sent } });
+    if (!error) channel?.send({ type: 'broadcast', event: 'settings', payload: {} });
+  }, 800);
+}
+async function pullSettings() {
+  if (!user) return;
+  const { data, error } = await cloud.auth.getUser();
+  if (error || !user) return;
+  const remote = data.user?.user_metadata?.settings;
+  const remoteAt = typeof remote?.changedAt === 'number' ? remote.changedAt : -1;
+  if (remoteAt > settings.changedAt) useSettings(remote);
+  else if (remoteAt < settings.changedAt || !remote) pushSettings();
+}
+
 function startSync(session) {
   user = session.user;
   // A different account starts from scratch, so one account's data never mixes into another's
@@ -310,6 +333,7 @@ function startSync(session) {
         }
       });
   }
+  channel.on('broadcast', { event: 'settings' }, () => pullSettings().catch(() => {}));
   // Pulls again whenever the live connection (re)connects, to catch anything missed
   channel.subscribe(status => {
     if (status === 'SUBSCRIBED') pullAndPush();
@@ -345,6 +369,10 @@ function startCloud() {
     });
   });
   window.addEventListener('online', pullAndPush);
+  // Coming back to the app: settings may have changed elsewhere while the connection slept
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') pullSettings().catch(() => {});
+  });
   window.addEventListener('offline', showSyncStatus);
 }
 

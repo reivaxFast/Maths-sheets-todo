@@ -110,17 +110,33 @@
             </div>
             <div class="setting">
                 <div class="setting-text">
-                    <strong id="dark-pdfs-label">Dark lecture notes and problem sheets</strong>
-                    <span class="muted">Opens them with a dark background and light text. Submissions and marked work open as they are.</span>
+                    <strong id="sheets-label">Lecture notes and problem sheets</strong>
+                    <span class="muted">Light opens them as they are. Match device is dark when your device is. Submissions and marked work always open as they are.</span>
                 </div>
-                <div class="setting-row">
-                    <div class="segmented" role="radiogroup" aria-labelledby="dark-pdfs-label" data-setting="darkSheets">
-                        <button type="button" role="radio" data-value="off">Off</button>
-                        <button type="button" role="radio" data-value="on">On</button>
-                        <button type="button" role="radio" data-value="device">Match device</button>
-                    </div>
-                    <span class="dark-sample" aria-hidden="true"><span class="sample-page light">Aa</span><span class="sample-arrow">→</span><span class="sample-page dark">Aa</span></span>
+                <div class="segmented" role="radiogroup" aria-labelledby="sheets-label" data-setting="sheets">
+                    <button type="button" role="radio" data-value="light">Light</button>
+                    <button type="button" role="radio" data-value="dark">Dark</button>
+                    <button type="button" role="radio" data-value="device">Match device</button>
+                    <button type="button" role="radio" data-value="custom">Custom</button>
                 </div>
+                <div class="sheet-colours" hidden>
+                    <label class="colour-pick">
+                        <input id="sheet-bg" type="color" value="#191919">
+                        <span>Background</span>
+                    </label>
+                    <label class="colour-pick">
+                        <input id="sheet-text" type="color" value="#e6e6e6">
+                        <span>Text</span>
+                    </label>
+                    <button id="sheet-colours-reset" class="link-btn" type="button">Reset</button>
+                </div>
+                <!-- A sample page with text and coloured graph lines, as it is and as it will open -->
+                <div class="sheet-preview" hidden aria-label="Preview of a page in these colours">
+                    <figure><div id="sheet-preview-before"></div><figcaption>As it is</figcaption></figure>
+                    <span class="sample-arrow" aria-hidden="true">→</span>
+                    <figure><div id="sheet-preview-after"></div><figcaption>How it opens</figcaption></figure>
+                </div>
+                <p id="sheet-colours-problem" class="setting-problem" role="alert" hidden></p>
             </div>
         </div>
     </div>
