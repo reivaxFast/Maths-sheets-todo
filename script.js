@@ -995,6 +995,10 @@ function render() {
 const selected = new Set();
 const selectionBar = document.getElementById('selection-bar');
 const selectionText = document.getElementById('selection-text');
+// For the space kept clear around the bar (style.css)
+new ResizeObserver(() => {
+  document.body.style.setProperty('--bar-height', selectionBar.offsetHeight + 'px');
+}).observe(selectionBar);
 const draftBtn = document.getElementById('draft-email-btn');
 const combinedBtn = document.getElementById('draft-combined-btn');
 const pinBtn = document.getElementById('pin-btn');

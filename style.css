@@ -750,11 +750,15 @@ h2 {
     transform: translateX(-50%);
     z-index: 14;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
+    justify-content: center;
+    gap: 0.5rem 1.25rem;
     box-sizing: border-box;
-    /* As wide as the task list: the page's width less its side padding (1rem each side on phones) */
-    width: min(1200px, calc(100% - 4rem));
+    /* Only as wide as what's in it, all on one line. In a window too narrow for that, the
+       buttons move together onto a second line. */
+    width: max-content;
+    max-width: calc(100% - 4rem);
     padding: 0.6rem 0.75rem 0.6rem 1rem;
     background: var(--surface);
     border: 1px solid var(--accent);
@@ -763,13 +767,13 @@ h2 {
 }
 #selection-bar[hidden] { display: none; }
 #selection-bar.problem { border-color: var(--danger-border); }
+#selection-actions { display: flex; gap: 0.5rem; }
 #selection-text {
-    flex: 1;
     font-size: 0.9rem;
     color: var(--text-2);
 }
 #selection-bar button {
-    padding: 0.45rem 0.9rem;
+    padding: 0.45rem 0.75rem;
     font-size: 0.9rem;
     border-radius: 6px;
     white-space: nowrap;
@@ -814,9 +818,10 @@ section[hidden] { display: none; }
     border: 1px solid var(--border);
 }
 /* Keeps the last task and any message clear of the selection bar */
-body.has-selection { padding-bottom: 6rem; }
+/* (script.js keeps --bar-height at the bar's height, which depends on how many lines it takes) */
+body.has-selection { padding-bottom: calc(var(--bar-height, 4rem) + 2.5rem); }
 body.has-selection #message {
-    bottom: calc(max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) + 4.5rem);
+    bottom: calc(max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) + var(--bar-height, 4rem) + 0.75rem);
 }
 
 /* Email template in Courses */
@@ -861,13 +866,10 @@ body.has-selection #message {
 
 @media (max-width: 640px) {
     .task-pick { align-self: flex-start; margin-top: 0.2rem; }
-    #selection-bar { flex-wrap: wrap; width: calc(100% - 2rem); }
+    #selection-bar { width: calc(100% - 2rem); max-width: none; }
     #selection-text { flex: 1 1 100%; }
+    #selection-actions { flex: 1 1 100%; flex-wrap: wrap; }
     #selection-bar button { flex: 1; }
-    body.has-selection { padding-bottom: 9rem; }
-    body.has-selection #message {
-        bottom: calc(max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) + 7rem);
-    }
 }
 
 /* Web scanner (website on phones) */

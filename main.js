@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -192,16 +192,38 @@ if (!app.requestSingleInstanceLock()) {
     app.whenReady().then(createWindow);
 }
 
+// Everything is sized relative to the screen, so it looks the same whatever the resolution or
+// Windows scaling: 1 on a screen 900 (scaled) pixels along its shorter side, and in proportion
+// on others. The website does the same in web.js.
+function screenZoom(display) {
+    const shorter = Math.min(display.size.width, display.size.height);
+    return Math.min(3, Math.max(0.75, shorter / 900));
+}
+
+function fitToScreen() {
+    if (!win || win.isDestroyed()) return;
+    const zoom = screenZoom(screen.getDisplayMatching(win.getBounds()));
+    if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
+}
+
 function createWindow() {
+    const display = screen.getPrimaryDisplay();
+    const zoom = screenZoom(display);
     win = new BrowserWindow({
-        width: 1000,
-        height: 700,
+        width: Math.round(Math.min(1000 * zoom, display.workAreaSize.width)),
+        height: Math.round(Math.min(700 * zoom, display.workAreaSize.height)),
         icon: path.join(__dirname, 'icon.png'),
         backgroundColor: '#1e1e2e',
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
+            zoomFactor: zoom,
         },
     });
+    // Also when the window moves to another screen, or the screen's resolution changes
+    win.webContents.on('dom-ready', fitToScreen);
+    win.on('moved', fitToScreen);
+    win.on('maximize', fitToScreen);
+    screen.on('display-metrics-changed', fitToScreen);
     win.webContents.on('did-finish-load', () => {
         if (pendingFile) sendImportFile(pendingFile);
         pendingFile = null;

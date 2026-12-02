@@ -3,6 +3,20 @@
 // and opened offline. Does nothing in the apps, which bring their own `window.files`.
 
 if (!window.files && !window.Capacitor?.isNativePlatform()) {
+  // On computers, everything is sized relative to the screen, as in the desktop app (see
+  // screenZoom in main.js). Zooming this way doesn't move the point where the phone layout starts
+  // (640px), so it eases off in windows too narrow for it. Phones and tablets size pages themselves.
+  const fitToScreen = () => {
+    if (matchMedia('(pointer: coarse)').matches) {
+      document.documentElement.style.zoom = '';
+      return;
+    }
+    const zoom = Math.min(3, Math.max(0.75, Math.min(screen.width, screen.height) / 900));
+    document.documentElement.style.zoom = zoom > 1 ? Math.max(1, Math.min(zoom, innerWidth / 640)) : zoom;
+  };
+  fitToScreen();
+  window.addEventListener('resize', fitToScreen); // Also when moved to another screen
+
   // The type comes from the name: submissions can also be HTML or Python (fileMime, script.js)
   const pdfFile = (name, data) => new File([data], name, { type: typeof fileMime === 'function' ? fileMime(name) : 'application/pdf' });
 
