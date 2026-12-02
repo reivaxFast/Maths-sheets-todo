@@ -56,6 +56,9 @@ function settingsFrom(saved) {
     s.reminderUnit = 'hours';
   }
   if (typeof s.reminderSince !== 'number') s.reminderSince = 0; // When the time was picked
+  for (const name of ['firstName', 'lastName']) {
+    if (typeof s[name] !== 'string') s[name] = '';
+  }
   // The email template, kept only where it differs from the built-in one
   for (const name of ['emailSubject', 'emailBody']) {
     if (typeof s[name] !== 'string' || !s[name].trim()) delete s[name];
@@ -156,11 +159,14 @@ function saveSettings() {
 }
 // Settings changed on another device
 function useSettings(remote) {
+  const { firstName, lastName } = settings;
   settings = settingsFrom(remote);
   storeSettings();
   applyTheme();
   applyClaude();
-  updateReminders();
+  // The name is part of submissions' file names
+  if (settings.firstName !== firstName || settings.lastName !== lastName) render();
+  else updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
 
@@ -216,6 +222,7 @@ function showSettings(slide = false) {
   settingsModal.querySelector('.sheet-preview').hidden = !colours;
   if (colours) showSheetColours(colours);
   else sheetProblem.hidden = true;
+  showName();
   showEmailTemplate();
   showReminderSetting();
   for (const group of settingGroups) movePill(group, slide);
@@ -283,6 +290,22 @@ document.getElementById('sheet-colours-reset').addEventListener('click', () => {
   sheetTextInput.value = DEFAULT_SHEET_COLOURS.text;
   pickSheetColours();
 });
+
+// Your name, for the {FirstName} and {LastName} tags (see fillOwnName)
+const nameInputs = { firstName: document.getElementById('first-name'), lastName: document.getElementById('last-name') };
+function showName() {
+  for (const [name, input] of Object.entries(nameInputs)) {
+    if (document.activeElement !== input) input.value = settings[name];
+  }
+}
+for (const [name, input] of Object.entries(nameInputs)) {
+  input.addEventListener('input', () => {
+    settings[name] = input.value.trim();
+    saveSettings();
+    showEmailTemplate();
+    render(); // Submissions' file names
+  });
+}
 
 // The email template for courses without their own (see defaultEmailSubject)
 const templateSubject = document.getElementById('default-email-subject');
@@ -749,14 +772,33 @@ function taskTitle(task) {
   return `${courseOf(task)?.name || 'No course'} – Sheet ${task.sheet}`;
 }
 
-// A course's file name format, e.g. "Xavier_Howard_IntroCalculus_{sheet}.pdf".
+// {FirstName} and {LastName} (or {Surname}), in file names and email text, are your name from
+// Settings. One that isn't set leaves its tag showing, and emails can't be drafted until it is.
+const NAME_TAGS = /\{\s*(first\s*name|last\s*name|surname)\s*\}/gi;
+const fillOwnName = text => text.replace(NAME_TAGS, (tag, word) =>
+  (/^first/i.test(word) ? settings.firstName : settings.lastName) || tag);
+const needsName = text => fillOwnName(text || '').search(NAME_TAGS) !== -1;
+
+// The reverse, for sharing: your name written out in a file name or email text becomes the tags,
+// so whoever imports it gets theirs. Only whole names ("Sam" isn't replaced in "Samples"),
+// including run together ("SamLee"), and never inside another tag.
+function withNameTags(text) {
+  for (const [name, tag] of [[settings.firstName, '{FirstName}'], [settings.lastName, '{LastName}']]) {
+    if (name.length < 2) continue;
+    const whole = new RegExp(`(?<!\\p{L})${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{Ll})`, 'gu');
+    text = text.split(/(\{[^{}]*\})/).map((part, i) => (i % 2 ? part : part.replace(whole, tag))).join('');
+  }
+  return text;
+}
+
+// A course's file name format, e.g. "{FirstName}_{LastName}_IntroCalculus_{sheet}.pdf".
 // {sheet} or {sheet number} is replaced with the task's sheet number.
 const SHEET_PLACEHOLDER = /\{\s*sheet(?:\s*(?:number|no\.?|#))?\s*\}/gi;
 const unsafeFileChars = name => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
 
 // The extension follows the file, e.g. a Python submission gets ".py" whatever the format ends in.
 function formatFileName(format, sheet, ext = 'pdf') {
-  const name = unsafeFileChars(format.replace(SHEET_PLACEHOLDER, sheet)).trim()
+  const name = unsafeFileChars(fillOwnName(format.replace(SHEET_PLACEHOLDER, sheet))).trim()
     .replace(/\.(pdf|html?|py)$/i, '');
   return `${name}.${ext}`;
 }
@@ -779,7 +821,7 @@ const DEFAULT_EMAIL_SUBJECT = '{Course} – {SheetLabel}';
 const DEFAULT_EMAIL_BODY = 'Dear {TutorFirstName},\n\nPlease find attached my work for {SheetLabel}.\n\nBest wishes,';
 const defaultEmailSubject = () => settings.emailSubject || DEFAULT_EMAIL_SUBJECT;
 const defaultEmailBody = () => settings.emailBody || DEFAULT_EMAIL_BODY;
-const EMAIL_TAGS = '{TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
+const EMAIL_TAGS = '{FirstName} {LastName} (yours, from Settings) {TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
 const TITLES = /^(dr|prof|professor|mr|mrs|ms|miss|mx|sir|dame)\.?$/i;
 
 // "Dr Jane Smith" → { first: 'Jane', surname: 'Smith' }. With only one name besides a
@@ -820,6 +862,9 @@ function fillTemplate(template, course, groups, combined = false) {
     tutorfirstname: first,
     tutorsurname: surname,
     tutorname: course.tutor,
+    firstname: settings.firstName || undefined,
+    lastname: settings.lastName || undefined,
+    surname: settings.lastName || undefined,
     course: joinList(groups.map(g => g.course.name)),
     // With several courses each sheet number needs its course, so these match {SheetLabel}
     sheets: single ? joinSheets(groups[0].sheets) : describeSheets(groups),
@@ -1317,6 +1362,12 @@ combinedBtn.addEventListener('click', () => draftEmail(selectedTasks(), true));
 async function draftEmail(picked, combined = false) {
   const { course, groups, problem } = planEmail(picked);
   if (problem || (combined && groups.length > 1)) return;
+  const texts = [course.emailSubject || defaultEmailSubject(), course.emailBody || defaultEmailBody(),
+    ...groups.map(g => g.course.fileFormat)];
+  if (texts.some(needsName)) {
+    showMessage('Add your first and last name in Settings first: this email or its file names use them.', true);
+    return;
+  }
   // Attached course by course, in sheet order
   picked = groups.flatMap(g => g.tasks);
   const blobs = [];
@@ -1658,8 +1709,8 @@ function renderCourses() {
     const format = document.createElement('input');
     format.type = 'text';
     format.className = 'course-format';
-    format.placeholder = 'Submission file name (optional), e.g. Xavier_Howard_IntroCalculus_{sheet}.pdf';
-    format.title = '{sheet} is replaced with the sheet number. HTML and Python submissions keep their own extension (.html, .py)';
+    format.placeholder = 'Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf';
+    format.title = '{sheet} is replaced with the sheet number, and {FirstName} and {LastName} with your name from Settings. HTML and Python submissions keep their own extension (.html, .py)';
     format.value = course.fileFormat || '';
     const preview = document.createElement('div');
     preview.className = 'format-preview';
@@ -1773,7 +1824,8 @@ function formatPreview(format) {
   if (!format.trim()) return '';
   SHEET_PLACEHOLDER.lastIndex = 0;
   if (!SHEET_PLACEHOLDER.test(format)) return 'Add {sheet} where the sheet number goes.';
-  return `Sheet 3 is saved as ${formatFileName(format.trim(), '3')}; ` +
+  return (needsName(format) ? 'Add your name in Settings to fill in its tags. ' : '') +
+    `Sheet 3 is saved as ${formatFileName(format.trim(), '3')}; ` +
     `sheets 3 and 4 combined as ${formatFileName(format.trim(), '3_4')}`;
 }
 
@@ -1811,7 +1863,7 @@ function showMessage(text, isError, action, seconds) {
 // Export / import
 //
 // Exports are .todo files: JSON holding courses, tasks and PDFs (base64). The one to share leaves
-// out progress, submissions, marked work, and courses' submission file names and email text. Older .json exports (a plain task array, or
+// out progress, submissions and marked work, and has name tags in place of your name. Older .json exports (a plain task array, or
 // { tasks, courses }) still import as they are.
 
 const EXPORT_FORMAT = 'todo-export';
@@ -1855,8 +1907,10 @@ async function exportTasks(full) {
     // PDF names come back from the PDFs themselves, so they're left out here
     courses: courses.map(({ files, ...c }) => {
       if (full) return c;
-      // These usually have your name in them
-      const { fileFormat, emailSubject, emailBody, ...shared } = c;
+      const shared = { ...c };
+      for (const field of ['fileFormat', 'emailSubject', 'emailBody']) {
+        if (shared[field]) shared[field] = withNameTags(shared[field]);
+      }
       return shared;
     }),
     tasks: tasks.map(({ problemName, pdfName, markedName, problemRev, pdfRev, markedRev, ...t }) => {

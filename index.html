@@ -92,7 +92,7 @@
                 <input id="course-email" type="email" placeholder="Tutor email" required>
                 <button type="submit">Add course</button>
                 <textarea id="course-notes" rows="2" placeholder="Submission notes, e.g. upload to Moodle, print and hand in…"></textarea>
-                <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. Xavier_Howard_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number. HTML and Python submissions keep their own extension (.html, .py)">
+                <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName} and {LastName} with your name from Settings. HTML and Python submissions keep their own extension (.html, .py)">
                 <div id="course-format-preview" class="format-preview"></div>
             </form>
         </div>
@@ -107,14 +107,14 @@
             <div class="setting">
                 <div class="setting-text">
                     <strong>To share</strong>
-                    <span class="muted">Your courses, tasks with their due dates, problem sheets and course notes. Leaves out your progress, submissions and marked work, so every task starts incomplete for whoever imports it. Your submission file names and email text are left out too.</span>
+                    <span class="muted">Your courses (with their submission file names and email text), tasks with their due dates, problem sheets and course notes. Leaves out your progress, submissions and marked work, so every task starts incomplete for whoever imports it. Where your name from Settings appears in file names and email text, theirs is used instead.</span>
                 </div>
                 <button id="export-tasks-btn" class="export-choice" type="button">Export to share</button>
             </div>
             <div class="setting">
                 <div class="setting-text">
                     <strong>Everything</strong>
-                    <span class="muted">All of the above, plus your progress, submissions, marked work, submission file names and email text. Best as a full backup.</span>
+                    <span class="muted">All of the above, plus your progress, submissions and marked work. Best as a full backup.</span>
                 </div>
                 <button id="export-all-btn" class="export-choice" type="button">Export everything</button>
             </div>
@@ -126,6 +126,16 @@
             <div class="modal-head">
                 <h2>Settings</h2>
                 <button id="settings-close" type="button">Close</button>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong>Your name</strong>
+                    <span class="muted">Fills in {FirstName} and {LastName} in courses' submission file names and in email text.</span>
+                </div>
+                <div class="name-fields">
+                    <input id="first-name" type="text" maxlength="60" placeholder="First name" aria-label="First name" autocomplete="given-name">
+                    <input id="last-name" type="text" maxlength="60" placeholder="Last name" aria-label="Last name" autocomplete="family-name">
+                </div>
             </div>
             <div class="setting">
                 <div class="setting-text">
@@ -207,7 +217,7 @@
             <div class="setting email-template">
                 <div class="setting-text">
                     <strong>Email template</strong>
-                    <span class="muted">What Draft email writes. Add your name at the end to sign off with it. Courses with their own email text keep it.</span>
+                    <span class="muted">What Draft email writes. Add {FirstName} {LastName} at the end to sign off with your name. Courses with their own email text keep it.</span>
                 </div>
                 <div>
                     <input id="default-email-subject" type="text" maxlength="200" aria-label="Subject">

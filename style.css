@@ -1380,6 +1380,20 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .export-intro { margin: 0 0 0.85rem; font-size: 0.88rem; color: var(--muted); }
 .export-intro:last-child { margin-bottom: 0; }
 
+.name-fields { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.name-fields input {
+    flex: 1 1 10rem;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 0.45rem;
+    font: inherit;
+    font-size: 0.9rem;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
 .email-template { font-size: 0.9rem; }
 .email-template .setting-text { font-size: 1rem; }
 .email-template > div { min-width: 0; }
