@@ -1265,7 +1265,7 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
     color: var(--text-2);
     border: none;
     border-radius: 6px;
-    transition: color 0.2s;
+    transition: color 0.3s ease;
 }
 /* An invisible bold copy of the label holds the button at its bold width, so picking an
    option (which turns it bold) doesn't make the bar wider */
@@ -1343,8 +1343,14 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 
 /* Changing theme crossfades the whole page (a view transition, started in script.js) */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.3s; }
+/* ...except the theme options: a crossfade is of still pictures, so their highlight would fade
+   from the old option to the new one instead of sliding. They stay live, fading their own colours. */
+.segmented[data-setting="theme"] { view-transition-name: theme-choices; }
+::view-transition-old(theme-choices) { display: none; }
+::view-transition-new(theme-choices) { animation: none; }
+.segmented { transition: background-color 0.3s ease, border-color 0.3s ease; }
 
 @media (prefers-reduced-motion: reduce) {
-    .segmented-pill, .segmented button { transition: none; }
+    .segmented, .segmented-pill, .segmented button { transition: none; }
     .modal:not([hidden]), .modal:not([hidden]) > .modal-box { animation: none; }
 }
