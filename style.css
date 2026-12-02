@@ -755,10 +755,12 @@ h2 {
     justify-content: center;
     gap: 0.5rem 1.25rem;
     box-sizing: border-box;
-    /* Only as wide as what's in it, all on one line. In a window too narrow for that, the
-       buttons move together onto a second line. */
+    /* A fixed size, growing only when the text needs more room, up to a little narrower than the
+       tasks. After that the text wraps, and in a narrow window the buttons go on their own line. */
+    --widest: calc(min(1200px, 100% - 4rem) - 2rem);
     width: max-content;
-    max-width: calc(100% - 4rem);
+    min-width: min(50rem, var(--widest));
+    max-width: var(--widest);
     padding: 0.6rem 0.75rem 0.6rem 1rem;
     background: var(--surface);
     border: 1px solid var(--accent);
@@ -769,6 +771,7 @@ h2 {
 #selection-bar.problem { border-color: var(--danger-border); }
 #selection-actions { display: flex; gap: 0.5rem; }
 #selection-text {
+    flex: 1 1 12rem;
     font-size: 0.9rem;
     color: var(--text-2);
 }
@@ -866,7 +869,7 @@ body.has-selection #message {
 
 @media (max-width: 640px) {
     .task-pick { align-self: flex-start; margin-top: 0.2rem; }
-    #selection-bar { width: calc(100% - 2rem); max-width: none; }
+    #selection-bar { width: calc(100% - 2rem); min-width: 0; max-width: none; }
     #selection-text { flex: 1 1 100%; }
     #selection-actions { flex: 1 1 100%; flex-wrap: wrap; }
     #selection-bar button { flex: 1; }
