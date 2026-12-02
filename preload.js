@@ -8,6 +8,14 @@ contextBridge.exposeInMainWorld('files', {
     claudeDelete: file => ipcRenderer.invoke('claude-delete', file),
 });
 
+// Deadline reminders (script.js), shown by main.js
+contextBridge.exposeInMainWorld('reminders', {
+    note: 'On this computer they show while Worksheets is open. Any missed while it was closed show when you next open it, if the deadline is still ahead.',
+    permission: () => ipcRenderer.invoke('reminder-permission'),
+    request: () => ipcRenderer.invoke('reminder-permission'),
+    show: reminder => ipcRenderer.invoke('show-reminder', reminder),
+});
+
 contextBridge.exposeInMainWorld('updates', {
     check: () => ipcRenderer.invoke('check-update'),
     install: () => ipcRenderer.invoke('install-update'),

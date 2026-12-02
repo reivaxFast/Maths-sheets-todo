@@ -140,6 +140,22 @@ if (!window.files && !window.Capacitor?.isNativePlatform()) {
     };
   }
 
+  // Deadline reminders (script.js), while the site is open. Phones only show notifications that
+  // come from the service worker (sw.js), which also brings the app forward when one's clicked.
+  if ('Notification' in window) {
+    window.reminders = {
+      note: 'On the website they show while Worksheets is open. Any missed while it was closed show when you next open it, if the deadline is still ahead.',
+      permission: async () => (Notification.permission === 'default' ? 'prompt' : Notification.permission),
+      request: () => Notification.requestPermission(),
+      async show({ key, title, body }) {
+        const options = { body, tag: key, icon: 'icons/icon-192.png' };
+        const worker = await navigator.serviceWorker?.getRegistration();
+        if (worker?.active) return worker.showNotification(title, options);
+        new Notification(title, options).onclick = () => window.focus();
+      },
+    };
+  }
+
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

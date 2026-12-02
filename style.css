@@ -525,7 +525,7 @@ h2 {
     margin-bottom: 1rem;
 }
 .modal-head h2 { margin: 0; }
-#courses-close, #sync-close, #settings-close {
+#courses-close, #sync-close, #settings-close, #export-close {
     font-size: 0.9rem;
     padding: 0.35rem 0.9rem;
     background: transparent;
@@ -1348,6 +1348,37 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .setting-problem[hidden], .sheet-colours[hidden], .sheet-preview[hidden] { display: none; }
 .setting .segmented { align-self: flex-start; }
 @media (max-width: 420px) { .segmented button { padding: 0.4rem 0.55rem; font-size: 0.85rem; } }
+
+/* Settings: hide Ask Claude */
+:root[data-claude="hide"] :is(.ask-claude, #claude-btn) { display: none; }
+
+.reminder-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.9rem; color: var(--text-2); }
+.reminder-custom input { width: 4.5rem; }
+.reminder-custom input, .reminder-custom select {
+    box-sizing: border-box;
+    padding: 0.4rem 0.5rem;
+    font: inherit;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.reminder-note { margin: 0; font-size: 0.88rem; color: var(--muted); }
+.reminder-custom[hidden], .reminder-note[hidden], .export-choice[hidden] { display: none; }
+
+/* The Export window */
+.export-choice {
+    align-self: flex-start;
+    padding: 0.45rem 0.95rem;
+    font-size: 0.9rem;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: none;
+    border-radius: 6px;
+}
+.export-choice:disabled { opacity: 0.6; }
+.export-intro { margin: 0 0 0.85rem; font-size: 0.88rem; color: var(--muted); }
+.export-intro:last-child { margin-bottom: 0; }
 
 .email-template { font-size: 0.9rem; }
 .email-template .setting-text { font-size: 1rem; }

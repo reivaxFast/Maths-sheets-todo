@@ -35,6 +35,13 @@ self.addEventListener('activate', event => {
   );
 });
 
+// Clicking a deadline reminder (web.js) brings the app forward, or opens it
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(([open]) =>
+    (open ? open.focus() : self.clients.openWindow('./'))));
+});
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);

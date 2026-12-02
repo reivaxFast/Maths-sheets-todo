@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, screen, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -132,6 +132,27 @@ ipcMain.handle('claude-delete', async (event, { apiKey, id }) => {
     try {
         await fetch(`${ANTHROPIC_FILES}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: anthropicHeaders(apiKey) });
     } catch {}
+});
+
+// Deadline reminders (script.js decides when). Windows shows them under the app's name by its id,
+// which must match build.appId in package.json; run from source there's no such app installed,
+// and Electron's own id is used.
+if (app.isPackaged) app.setAppUserModelId('com.xavierhoward.todo');
+const shownReminders = new Set(); // Kept, or clicking one could do nothing once it's been cleaned up
+ipcMain.handle('reminder-permission', () => (Notification.isSupported() ? 'granted' : 'unsupported'));
+ipcMain.handle('show-reminder', (event, { title, body }) => {
+    const reminder = new Notification({
+        title: String(title),
+        body: String(body),
+        icon: path.join(__dirname, 'icon.png'),
+    });
+    shownReminders.add(reminder);
+    reminder.on('click', () => {
+        if (!win || win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.focus();
+    });
+    reminder.show();
 });
 
 // Updates come from the GitHub releases named in package.json's build.publish.

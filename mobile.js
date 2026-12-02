@@ -4,7 +4,7 @@
 // The plugins are reached through Capacitor.Plugins, so no bundler is needed.
 
 if (window.Capacitor?.isNativePlatform()) {
-  const { App, CapacitorHttp, DocumentScanner, EmailComposer, Filesystem, FileOpener, Share } = window.Capacitor.Plugins;
+  const { App, CapacitorHttp, DocumentScanner, EmailComposer, Filesystem, FileOpener, LocalNotifications, Share } = window.Capacitor.Plugins;
 
   const safeName = name => String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file';
 
@@ -157,6 +157,55 @@ if (window.Capacitor?.isNativePlatform()) {
       } catch {}
     },
     onImportFile() {},
+  };
+
+  // Deadline reminders (script.js): handed to Android ahead of time, so they arrive with the app
+  // closed. Each change replaces the whole set.
+  const REMINDER_CHANNEL = 'deadlines';
+  // Android wants a whole number for each one
+  const reminderId = key => [...key].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) & 0x7fffffff;
+  const permissionFrom = display => (display.startsWith('prompt') ? 'prompt' : display);
+  let scheduling = Promise.resolve(true);
+  let asked = false;
+  window.reminders = {
+    note: "They arrive with the app closed. Open it after making changes on another device, so this one knows about them.",
+    permission: async () => permissionFrom((await LocalNotifications.checkPermissions()).display),
+    request: async () => permissionFrom((await LocalNotifications.requestPermissions()).display),
+    schedule(list) {
+      return (scheduling = scheduling.then(async () => {
+        try {
+          const { notifications } = await LocalNotifications.getPending();
+          if (notifications.length) {
+            await LocalNotifications.cancel({ notifications: notifications.map(({ id }) => ({ id })) });
+          }
+          if (!list.length) return true;
+          // Turned on from another device: asked for here the first time there's one to set
+          let permission = await this.permission();
+          if (permission === 'prompt' && !asked) {
+            asked = true;
+            permission = await this.request();
+          }
+          if (permission !== 'granted') return false;
+          await LocalNotifications.createChannel({
+            id: REMINDER_CHANNEL,
+            name: 'Deadline reminders',
+            importance: 4, // Makes a sound and appears on screen
+          });
+          await LocalNotifications.schedule({
+            notifications: list.map(({ key, at, title, body }) => ({
+              id: reminderId(key),
+              title,
+              body,
+              channelId: REMINDER_CHANNEL,
+              schedule: { at: new Date(at), allowWhileIdle: true },
+            })),
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      }));
+    },
   };
 
   // Updates come from the latest GitHub release: latest.yml (made by the desktop build) says

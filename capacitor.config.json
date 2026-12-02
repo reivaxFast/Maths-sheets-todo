@@ -8,6 +8,10 @@
   "plugins": {
     "SystemBars": {
       "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_tick",
+      "iconColor": "#7C6CF0"
     }
   }
 }

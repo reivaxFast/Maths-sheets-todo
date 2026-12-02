@@ -38,8 +38,7 @@
                 <button id="update-btn" type="button" hidden>Update</button>
                 <button id="sync-btn" type="button">Sign in to sync</button>
                 <button id="courses-btn" type="button">Courses</button>
-                <button id="export-btn" type="button" title="Tasks, courses and problem sheets">Export</button>
-                <button id="export-all-btn" type="button" title="Everything, including submissions, marked work and course notes">Export all</button>
+                <button id="export-btn" type="button">Export</button>
                 <button id="import-btn" type="button">Import</button>
                 <input id="import-file" type="file" accept=".todo,.json,application/json" hidden>
                 <button id="settings-btn" type="button">Settings</button>
@@ -98,6 +97,30 @@
             </form>
         </div>
     </div>
+    <div id="export-modal" class="modal" hidden>
+        <div class="modal-box settings-box">
+            <div class="modal-head">
+                <h2>Export</h2>
+                <button id="export-close" type="button">Close</button>
+            </div>
+            <p class="export-intro muted">Saves a .todo file that Import can read, on this device or someone else's. Importing only adds what's missing and never deletes anything.</p>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong>Tasks and problem sheets</strong>
+                    <span class="muted">Your courses, your tasks with their due dates and progress, and the problem sheet PDFs. Leaves out your submissions, marked work and course notes, so it's smaller and suits sharing with a coursemate.</span>
+                </div>
+                <button id="export-tasks-btn" class="export-choice" type="button">Export tasks</button>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong>Everything</strong>
+                    <span class="muted">All of the above, plus your submissions, marked work and course notes. Best as a full backup. The file can be large and take a moment to make.</span>
+                </div>
+                <button id="export-all-btn" class="export-choice" type="button">Export everything</button>
+            </div>
+            <p class="export-intro muted">Settings aren't included in either.</p>
+        </div>
+    </div>
     <div id="settings-modal" class="modal" hidden>
         <div class="modal-box settings-box">
             <div class="modal-head">
@@ -145,6 +168,41 @@
                     <figure><div id="sheet-preview-after"></div><figcaption>How it opens</figcaption></figure>
                 </div>
                 <p id="sheet-colours-problem" class="setting-problem" role="alert" hidden></p>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong id="reminder-label">Deadline reminders</strong>
+                    <span class="muted">A notification this long before a deadline, for work you haven't marked as submitted.</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-labelledby="reminder-label" data-setting="reminder">
+                    <button type="button" role="radio" data-value="off">Off</button>
+                    <button type="button" role="radio" data-value="1h">1 hour</button>
+                    <button type="button" role="radio" data-value="3h">3 hours</button>
+                    <button type="button" role="radio" data-value="1d">1 day</button>
+                    <button type="button" role="radio" data-value="custom">Custom</button>
+                </div>
+                <div id="reminder-custom" class="reminder-custom" hidden>
+                    <input id="reminder-amount" type="number" min="1" max="999" step="1" inputmode="numeric" aria-label="How long before the deadline">
+                    <select id="reminder-unit" aria-label="Minutes, hours or days">
+                        <option value="minutes">minutes</option>
+                        <option value="hours">hours</option>
+                        <option value="days">days</option>
+                    </select>
+                    <span>before the deadline</span>
+                </div>
+                <p id="reminder-note" class="reminder-note muted" hidden></p>
+                <p id="reminder-problem" class="setting-problem" role="alert" hidden></p>
+                <button id="reminder-allow" class="export-choice" type="button" hidden>Allow notifications on this device</button>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong id="claude-label">Ask Claude</strong>
+                    <span class="muted">The Ask Claude button on each task, and Claude in the menu. Hiding them keeps your key and conversations.</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-labelledby="claude-label" data-setting="claude">
+                    <button type="button" role="radio" data-value="show">Show</button>
+                    <button type="button" role="radio" data-value="hide">Hide</button>
+                </div>
             </div>
             <div class="setting email-template">
                 <div class="setting-text">

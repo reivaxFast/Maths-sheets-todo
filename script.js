@@ -28,7 +28,16 @@ const SETTINGS_STORAGE = 'settings';
 // theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
 // sheets, the colours lecture notes and problem sheets open in: 'light' (as they are), 'dark',
 // 'device' (dark when the device is in dark mode) or 'custom' (sheetBg and sheetText)
-const SETTING_CHOICES = { theme: ['device', 'light', 'dark', 'classic'], sheets: ['light', 'dark', 'device', 'custom'] };
+// reminder, how long before a deadline to notify: 'custom' uses reminderAmount and reminderUnit
+// claude: whether the Ask Claude buttons are shown
+const SETTING_CHOICES = {
+  theme: ['device', 'light', 'dark', 'classic'],
+  sheets: ['light', 'dark', 'device', 'custom'],
+  reminder: ['off', '1h', '3h', '1d', 'custom'],
+  claude: ['show', 'hide'],
+};
+const REMINDER_UNITS = { minutes: 60e3, hours: 3600e3, days: 86400e3 };
+const isReminderAmount = n => Number.isInteger(n) && n >= 1 && n <= 999;
 // Fills in anything missing or unknown, and carries over settings from older versions
 function settingsFrom(saved) {
   const s = saved && typeof saved === 'object' ? { ...saved } : {};
@@ -42,6 +51,11 @@ function settingsFrom(saved) {
   for (const [name, choices] of Object.entries(SETTING_CHOICES)) {
     if (!choices.includes(s[name])) s[name] = choices[0];
   }
+  if (!isReminderAmount(s.reminderAmount) || !Object.hasOwn(REMINDER_UNITS, s.reminderUnit)) {
+    s.reminderAmount = 12;
+    s.reminderUnit = 'hours';
+  }
+  if (typeof s.reminderSince !== 'number') s.reminderSince = 0; // When the time was picked
   // The email template, kept only where it differs from the built-in one
   for (const name of ['emailSubject', 'emailBody']) {
     if (typeof s[name] !== 'string' || !s[name].trim()) delete s[name];
@@ -121,7 +135,10 @@ function applyTheme() {
     set();
   }
 }
+// Hides or shows the Ask Claude buttons (style.css)
+const applyClaude = () => (document.documentElement.dataset.claude = settings.claude);
 applyTheme();
+applyClaude();
 deviceDark.addEventListener('change', applyTheme);
 
 const settingsModal = document.getElementById('settings-modal');
@@ -142,6 +159,8 @@ function useSettings(remote) {
   settings = settingsFrom(remote);
   storeSettings();
   applyTheme();
+  applyClaude();
+  updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
 
@@ -198,16 +217,24 @@ function showSettings(slide = false) {
   if (colours) showSheetColours(colours);
   else sheetProblem.hidden = true;
   showEmailTemplate();
+  showReminderSetting();
   for (const group of settingGroups) movePill(group, slide);
 }
 for (const group of settingGroups) {
   group.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
-    settings[group.dataset.setting] = b.dataset.value;
+    const name = group.dataset.setting;
+    settings[name] = b.dataset.value;
+    if (name === 'reminder') settings.reminderSince = Date.now();
     saveSettings();
     resizeSmoothly(() => showSettings(true));
     applyTheme();
+    applyClaude();
+    if (name === 'reminder') {
+      updateReminders();
+      if (settings.reminder !== 'off') allowReminders();
+    }
   });
 }
 // Background and text colours for dark sheets and notes. Colours that would make text hard to
@@ -292,6 +319,57 @@ for (const field of [templateSubject, templateBody]) {
   field.addEventListener('blur', showEmailTemplate); // Left empty: the built-in text comes back
 }
 templateReset.addEventListener('click', () => setEmailTemplate('', ''));
+
+// Deadline reminders: the choices here; updateReminders (further down) sets the reminders
+const reminderAmount = document.getElementById('reminder-amount');
+const reminderUnit = document.getElementById('reminder-unit');
+const reminderAllow = document.getElementById('reminder-allow');
+function showReminderSetting() {
+  const on = settings.reminder !== 'off';
+  document.getElementById('reminder-custom').hidden = settings.reminder !== 'custom';
+  // A field being typed in is left alone
+  if (document.activeElement !== reminderAmount) reminderAmount.value = settings.reminderAmount;
+  reminderUnit.value = settings.reminderUnit;
+  const note = document.getElementById('reminder-note');
+  note.textContent = window.reminders?.note || '';
+  note.hidden = !on || !note.textContent;
+  showReminderPermission();
+}
+// Whether this device lets the app notify. The setting syncs, but each device asks for itself.
+async function showReminderPermission() {
+  const permission = await (window.reminders?.permission() ?? 'unsupported');
+  const on = settings.reminder !== 'off';
+  const problem = document.getElementById('reminder-problem');
+  const text = !on ? '' : {
+    denied: "Notifications are blocked for Worksheets on this device. Allow them in the device's or browser's settings.",
+    unsupported: "This browser can't show notifications. On an iPhone or iPad, add Worksheets to the Home Screen first.",
+  }[permission] || '';
+  const ask = on && permission === 'prompt';
+  if (problem.textContent === text && problem.hidden === !text && reminderAllow.hidden === !ask) return;
+  resizeSmoothly(() => {
+    problem.textContent = text;
+    problem.hidden = !text;
+    reminderAllow.hidden = !ask;
+  });
+}
+async function allowReminders() {
+  if (await window.reminders?.permission() === 'prompt') await window.reminders.request();
+  showReminderPermission();
+  updateReminders(true);
+}
+reminderAllow.addEventListener('click', allowReminders);
+function pickReminderTime() {
+  const amount = Number(reminderAmount.value);
+  if (!isReminderAmount(amount)) return; // Still being typed, or not a usable number
+  settings.reminderAmount = amount;
+  settings.reminderUnit = reminderUnit.value;
+  settings.reminderSince = Date.now();
+  saveSettings();
+  updateReminders();
+}
+reminderAmount.addEventListener('input', pickReminderTime);
+reminderAmount.addEventListener('blur', () => (reminderAmount.value = settings.reminderAmount));
+reminderUnit.addEventListener('change', pickReminderTime);
 
 document.getElementById('app-version').textContent = typeof APP_VERSION === 'string' ? `Version ${APP_VERSION}` : '';
 const closeSettings = () => (settingsModal.hidden = true);
@@ -1029,6 +1107,108 @@ function render() {
   courseOptions(courseSelect, courseSelect.value, true);
   renderCourses();
   renderSelection();
+  updateReminders();
+}
+
+// Deadline reminders
+//
+// window.reminders comes from preload.js (desktop), mobile.js (Android) or web.js (website):
+// - Android is given every coming reminder (`schedule`), and shows them with the app closed.
+// - Elsewhere the app has to be running: it checks every so often and shows those now due
+//   (`show`). One whose moment passed while the app was closed shows at the next launch, if the
+//   deadline is still ahead.
+
+const REMINDER_CHECK_SECONDS = 20;
+const REMINDERS_SHOWN = 'remindersShown'; // Kept on this device: the reminders already shown
+
+function reminderLead() {
+  const { reminder, reminderAmount: amount, reminderUnit: unit } = settings;
+  if (reminder === 'custom') return amount * REMINDER_UNITS[unit];
+  return { '1h': 1, '3h': 3, '1d': 24 }[reminder] * REMINDER_UNITS.hours || 0;
+}
+
+// "45 minutes", "2 hours 10 minutes", "5 hours", "2 days"
+function timeLeft(ms) {
+  const minutes = Math.max(1, Math.round(ms / 60e3));
+  const say = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (minutes < 60) return say(minutes, 'minute');
+  if (minutes < 180 && minutes % 60) return `${say(Math.floor(minutes / 60), 'hour')} ${say(minutes % 60, 'minute')}`;
+  const hours = Math.round(minutes / 60);
+  return hours % 24 ? say(hours, 'hour') : say(hours / 24, 'day');
+}
+
+// Every reminder whose deadline is still ahead, soonest first. `at` is when it shows.
+function comingReminders() {
+  const lead = reminderLead();
+  if (!lead) return [];
+  const now = Date.now();
+  return tasks.filter(t => t.status !== 'submitted').map(task => {
+    const due = new Date(`${task.due}T${task.time || '23:59'}`).getTime();
+    return { task, due, at: due - lead, key: `${task.id}|${due - lead}` };
+  }).filter(({ task, due, at }) => {
+    // Its moment must come after the task was added (ids are timestamps; see nextId) and the
+    // time was picked, so neither sets off reminders for a moment that had already gone
+    const added = Number(task.id) > 1e14 ? task.id / 1000 : Number(task.id) || 0;
+    return due > now && at >= Math.max(added, settings.reminderSince);
+  }).sort((a, b) => a.at - b.at);
+}
+
+// The time comes first, since phones cut long titles short
+function reminderText({ task, due }, when) {
+  const tutor = courseOf(task)?.tutor;
+  return {
+    title: `Due in ${timeLeft(due - when)}: ${taskTitle(task)}`,
+    body: `${formatDate(task.due)}${task.time ? ', ' + formatTime(task.time) : ''}. ` +
+      `Not submitted yet${tutor ? ` (${tutor})` : ''}.`,
+  };
+}
+
+let remindersScheduled = null;
+let remindersTimer;
+function updateReminders(force) {
+  if (!window.reminders) return;
+  if (!window.reminders.schedule) {
+    showDueReminders();
+    return;
+  }
+  if (force) remindersScheduled = null;
+  clearTimeout(remindersTimer); // Several changes in a row are handed over once
+  remindersTimer = setTimeout(async () => {
+    const now = Date.now();
+    const list = comingReminders().filter(r => r.at > now)
+      .map(r => ({ key: r.key, at: r.at, ...reminderText(r, r.at) }));
+    const signature = JSON.stringify(list);
+    if (signature === remindersScheduled) return;
+    remindersScheduled = signature;
+    if (!await window.reminders.schedule(list)) remindersScheduled = null;
+  }, 200);
+}
+
+let showingReminders = false;
+async function showDueReminders() {
+  if (showingReminders) return;
+  showingReminders = true;
+  try {
+    const now = Date.now();
+    const coming = comingReminders();
+    let shown = [];
+    try {
+      shown = JSON.parse(localStorage.getItem(REMINDERS_SHOWN)) || [];
+    } catch {}
+    const due = coming.filter(r => r.at <= now && !shown.includes(r.key));
+    if (!due.length || await window.reminders.permission() !== 'granted') return;
+    // Those whose deadline has passed can be forgotten
+    const keys = [...shown.filter(k => coming.some(r => r.key === k)), ...due.map(r => r.key)];
+    localStorage.setItem(REMINDERS_SHOWN, JSON.stringify(keys));
+    for (const r of due) await window.reminders.show({ key: r.key, ...reminderText(r, now) });
+  } catch {
+    // Storage or notifications unavailable: nothing to show
+  } finally {
+    showingReminders = false;
+  }
+}
+if (window.reminders && !window.reminders.schedule) {
+  setInterval(showDueReminders, REMINDER_CHECK_SECONDS * 1000);
 }
 
 // Selecting tasks
@@ -1653,14 +1833,14 @@ function base64ToBytes(b64) {
 }
 
 // Where each task PDF goes in an export, keyed by task id: { [taskId]: { name, data } }.
-// Export includes problem sheets only; Export all includes every kind, and course notes
+// Exporting tasks includes problem sheets only; exporting everything includes every kind, and course notes
 // as `courseNotes: { [courseId]: [{ id, name, data }] }`. Older versions of the app ignore
 // the extra fields, so these files still import there (without those PDFs).
 const EXPORT_PDF_FIELDS = { problem: 'problemSheets', work: 'submissions', marked: 'markedWork' };
 
 const pdfData = async blob => bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 
-// `full`: Export all. PDFs that can't be found (attached on another device that hasn't
+// `full`: export everything. PDFs that can't be found (attached on another device that hasn't
 // uploaded them yet) are left out, and the message says how many.
 async function exportTasks(full) {
   if (tasks.length === 0 && courses.length === 0) {
@@ -1735,19 +1915,34 @@ async function exportTasks(full) {
     missing > 0);
 }
 
-document.getElementById('export-btn').addEventListener('click', () => exportTasks(false));
-
-const exportAllBtn = document.getElementById('export-all-btn');
-exportAllBtn.addEventListener('click', async () => {
-  exportAllBtn.disabled = true;
-  exportAllBtn.textContent = 'Exporting…';
-  try {
-    await exportTasks(true);
-  } finally {
-    exportAllBtn.disabled = false;
-    exportAllBtn.textContent = 'Export all';
-  }
+// The Export window: pick what to export. It closes once the file is made, so the message
+// saying what was exported can be seen.
+const exportModal = document.getElementById('export-modal');
+const exportChoices = [...exportModal.querySelectorAll('.export-choice')];
+const closeExport = () => (exportModal.hidden = true);
+document.getElementById('export-btn').addEventListener('click', () => {
+  exportModal.hidden = false;
+  exportChoices[0].focus();
 });
+document.getElementById('export-close').addEventListener('click', closeExport);
+exportModal.addEventListener('click', e => e.target === exportModal && closeExport());
+document.addEventListener('keydown', e => e.key === 'Escape' && !exportModal.hidden && closeExport());
+for (const btn of exportChoices) {
+  btn.addEventListener('click', async () => {
+    const label = btn.textContent;
+    for (const b of exportChoices) b.disabled = true;
+    btn.textContent = 'Exporting…';
+    try {
+      await exportTasks(btn.id === 'export-all-btn');
+    } catch {
+      showMessage("Couldn't export your tasks.", true);
+    } finally {
+      for (const b of exportChoices) b.disabled = false;
+      btn.textContent = label;
+      closeExport();
+    }
+  });
+}
 
 const importFile = document.getElementById('import-file');
 document.getElementById('import-btn').addEventListener('click', () => importFile.click());
