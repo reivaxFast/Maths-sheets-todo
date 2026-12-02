@@ -38,6 +38,7 @@ const SETTING_CHOICES = {
 };
 const REMINDER_UNITS = { minutes: 60e3, hours: 3600e3, days: 86400e3 };
 const isReminderAmount = n => Number.isInteger(n) && n >= 1 && n <= 999;
+const NAME_SETTINGS = ['firstName', 'lastName', 'firstInitial', 'lastInitial'];
 // Fills in anything missing or unknown, and carries over settings from older versions
 function settingsFrom(saved) {
   const s = saved && typeof saved === 'object' ? { ...saved } : {};
@@ -56,7 +57,7 @@ function settingsFrom(saved) {
     s.reminderUnit = 'hours';
   }
   if (typeof s.reminderSince !== 'number') s.reminderSince = 0; // When the time was picked
-  for (const name of ['firstName', 'lastName', 'initials']) {
+  for (const name of NAME_SETTINGS) {
     if (typeof s[name] !== 'string') s[name] = '';
   }
   // The email template, kept only where it differs from the built-in one
@@ -159,13 +160,13 @@ function saveSettings() {
 }
 // Settings changed on another device
 function useSettings(remote) {
-  const { firstName, lastName, initials } = settings;
+  const before = settings;
   settings = settingsFrom(remote);
   storeSettings();
   applyTheme();
   applyClaude();
   // The name is part of submissions' file names
-  if (settings.firstName !== firstName || settings.lastName !== lastName || settings.initials !== initials) render();
+  if (NAME_SETTINGS.some(name => settings[name] !== before[name])) render();
   else updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
@@ -291,17 +292,21 @@ document.getElementById('sheet-colours-reset').addEventListener('click', () => {
   pickSheetColours();
 });
 
-// Your name, for the {FirstName}, {LastName} and {Initials} tags (see fillOwnName)
+// Your name and initials, for the {FirstName}, {LastName}, {FirstInitial} and {LastInitial} tags
+// (see fillOwnName)
 const nameInputs = {
   firstName: document.getElementById('first-name'),
   lastName: document.getElementById('last-name'),
-  initials: document.getElementById('initials'),
+  firstInitial: document.getElementById('first-initial'),
+  lastInitial: document.getElementById('last-initial'),
 };
 function showName() {
   for (const [name, input] of Object.entries(nameInputs)) {
     if (document.activeElement !== input) input.value = settings[name];
   }
-  nameInputs.initials.placeholder = ownInitials() || 'Initials'; // Those used if it's left empty
+  // Left empty, the first letter of the name is used
+  nameInputs.firstInitial.placeholder = firstLetter(settings.firstName) || 'Initial';
+  nameInputs.lastInitial.placeholder = firstLetter(settings.lastName) || 'Initial';
 }
 for (const [name, input] of Object.entries(nameInputs)) {
   input.addEventListener('input', () => {
@@ -778,34 +783,38 @@ function taskTitle(task) {
   return `${courseOf(task)?.name || 'No course'} – Sheet ${task.sheet}`;
 }
 
-// Your initials: those typed in Settings, or the first letter of each of your names
-const ownInitials = () => settings.initials || (settings.firstName && settings.lastName
-  ? `${settings.firstName} ${settings.lastName}`.split(/\s+/).map(w => [...w][0].toUpperCase()).join('')
-  : '');
+const firstLetter = name => [...name][0]?.toUpperCase() || '';
 
-// {FirstName}, {LastName} (or {Surname}) and {Initials}, in file names and email text, are yours
-// from Settings. One that isn't set leaves its tag showing, and emails can't be drafted until it is.
-const NAME_TAGS = /\{\s*(first\s*name|last\s*name|surname|initials)\s*\}/gi;
-const fillOwnName = text => text.replace(NAME_TAGS, (tag, word) =>
-  (/^first/i.test(word) ? settings.firstName : /^initials/i.test(word) ? ownInitials() : settings.lastName) || tag);
+// Your names and initials, in file names and email text: {FirstName}, {LastName} (or {Surname}),
+// {FirstInitial} and {LastInitial}, from Settings. One that isn't set leaves its tag showing, and
+// emails can't be drafted until it is.
+const NAME_TAGS = /\{\s*(first\s*name|last\s*name|surname|first\s*initial|last\s*initial)\s*\}/gi;
+const fillOwnName = text => text.replace(NAME_TAGS, (tag, word) => {
+  const { firstName, lastName, firstInitial, lastInitial } = settings;
+  const value = {
+    firstname: firstName,
+    lastname: lastName,
+    surname: lastName,
+    firstinitial: firstInitial || firstLetter(firstName),
+    lastinitial: lastInitial || firstLetter(lastName),
+  }[word.replace(/\s+/g, '').toLowerCase()];
+  return value || tag;
+});
 const needsName = text => fillOwnName(text || '').search(NAME_TAGS) !== -1;
 
 const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The reverse, for sharing: your name written out in a file name or email text becomes the tags,
 // so whoever imports it gets theirs. Only whole names ("Sam" isn't replaced in "Samples"),
-// including run together ("SamLee"), and never inside another tag.
+// including run together ("SamLee"), and never inside another tag. Initials are left as they are,
+// since a single letter could be anything.
 function withNameTags(text) {
   for (const [name, tag] of [[settings.firstName, '{FirstName}'], [settings.lastName, '{LastName}']]) {
     if (name.length < 2) continue;
     const whole = new RegExp(`(?<!\\p{L})${escapeRegExp(name)}(?!\\p{Ll})`, 'gu');
     text = text.split(/(\{[^{}]*\})/).map((part, i) => (i % 2 ? part : part.replace(whole, tag))).join('');
   }
-  // Initials only if they were typed in Settings, and standing alone: ones worked out from a name
-  // could be an ordinary word or a course code
-  if (settings.initials.length < 2) return text;
-  const alone = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(settings.initials)}(?![\\p{L}\\p{N}])`, 'gu');
-  return text.split(/(\{[^{}]*\})/).map((part, i) => (i % 2 ? part : part.replace(alone, '{Initials}'))).join('');
+  return text;
 }
 
 // A course's file name format, e.g. "{FirstName}_{LastName}_IntroCalculus_{sheet}.pdf".
@@ -838,7 +847,7 @@ const DEFAULT_EMAIL_SUBJECT = '{Course} – {SheetLabel}';
 const DEFAULT_EMAIL_BODY = 'Dear {TutorFirstName},\n\nPlease find attached my work for {SheetLabel}.\n\nBest wishes,';
 const defaultEmailSubject = () => settings.emailSubject || DEFAULT_EMAIL_SUBJECT;
 const defaultEmailBody = () => settings.emailBody || DEFAULT_EMAIL_BODY;
-const EMAIL_TAGS = '{FirstName} {LastName} {Initials} (yours, from Settings) {TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
+const EMAIL_TAGS = '{FirstName} {LastName} {FirstInitial} {LastInitial} (yours, from Settings) {TutorFirstName} {TutorSurname} {TutorName} {Course} {Sheets} (e.g. "3 and 4") {SheetLabel} (e.g. "Sheets 3 and 4")';
 const TITLES = /^(dr|prof|professor|mr|mrs|ms|miss|mx|sir|dame)\.?$/i;
 
 // "Dr Jane Smith" → { first: 'Jane', surname: 'Smith' }. With only one name besides a
@@ -879,10 +888,6 @@ function fillTemplate(template, course, groups, combined = false) {
     tutorfirstname: first,
     tutorsurname: surname,
     tutorname: course.tutor,
-    firstname: settings.firstName || undefined,
-    lastname: settings.lastName || undefined,
-    surname: settings.lastName || undefined,
-    initials: ownInitials() || undefined,
     course: joinList(groups.map(g => g.course.name)),
     // With several courses each sheet number needs its course, so these match {SheetLabel}
     sheets: single ? joinSheets(groups[0].sheets) : describeSheets(groups),
@@ -894,7 +899,7 @@ function fillTemplate(template, course, groups, combined = false) {
     values.sheet = groups[0].sheets.join('_');
   }
   // Spaces are ignored and "Tutur" is read as "Tutor", so small typos in a tag still work
-  return template.replace(/\{\s*([a-z ]+?)\s*\}/gi, (tag, word) => {
+  return fillOwnName(template).replace(/\{\s*([a-z ]+?)\s*\}/gi, (tag, word) => {
     const key = word.replace(/\s+/g, '').toLowerCase().replace(/^tutur/, 'tutor');
     return values[key] ?? tag;
   });
@@ -1080,26 +1085,7 @@ function render() {
           : `💻 ${kind.display} · ${fileExt(name).toUpperCase()}`;
         view.addEventListener('click', () => openPdf(kind.key(task.id), name, kind.darkable));
         pdf.append(view);
-        if (kind === PDF_KINDS.work) {
-          const copy = document.createElement('button');
-          copy.className = 'pdf-save';
-          copy.textContent = window.files?.sharePdf ? 'Share' : 'Save';
-          copy.title = window.files?.sharePdf ? `Share as ${name}` : `Save a copy as ${name}`;
-          copy.addEventListener('click', () => savePdfCopy(kind.key(task.id), name));
-          pdf.append(copy);
-        }
-        const remove = document.createElement('button');
-        remove.className = 'pdf-remove';
-        remove.title = `Remove ${kind.label.toLowerCase()}`;
-        remove.textContent = '×';
-        remove.addEventListener('click', async () => {
-          await deletePdf(kind.key(task.id));
-          delete task[kind.field];
-          delete task[kind.rev];
-          save();
-          render();
-        });
-        pdf.append(remove);
+        addFileMenu(view, kind.key(task.id), name, () => removeTaskFile(task, kind));
       } else if (!kind.afterSubmit || task.status === 'submitted') {
         const attach = document.createElement('button');
         attach.className = 'pdf-attach';
@@ -1128,6 +1114,7 @@ function render() {
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
       view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, true));
+      addFileMenu(view, noteKey(taskCourse, file), file.name);
       pdf.append(view);
     });
 
@@ -1272,6 +1259,141 @@ async function showDueReminders() {
 }
 if (window.reminders && !window.reminders.schedule) {
   setInterval(showDueReminders, REMINDER_CHECK_SECONDS * 1000);
+}
+
+// The menu on every file: right-click, a long press on a touch screen, or the menu key.
+// Saving always gives the file itself, never a copy in the colours chosen in Settings (see openPdf).
+
+const fileMenu = document.createElement('div');
+fileMenu.id = 'file-menu';
+fileMenu.setAttribute('role', 'menu');
+fileMenu.hidden = true;
+document.body.append(fileMenu);
+let fileMenuFor = null; // The file button it was opened from
+
+function closeFileMenu() {
+  fileMenu.hidden = true;
+  fileMenuFor = null;
+}
+
+function openFileMenu(view, x, y, items) {
+  if (fileMenuFor === view) return; // A long press can also send its own right-click
+  fileMenuFor = view;
+  fileMenu.replaceChildren(...items.map(({ label, danger, run }) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = label;
+    b.classList.toggle('danger', !!danger);
+    b.addEventListener('click', () => {
+      closeFileMenu();
+      run();
+    });
+    return b;
+  }));
+  fileMenu.hidden = false;
+  // The website zooms the whole page on computers (web.js), so positions are scaled to match
+  Object.assign(fileMenu.style, { left: '100px', top: '100px' });
+  const box = fileMenu.getBoundingClientRect();
+  const scale = box.left / 100 || 1;
+  const fit = (at, size, room) => Math.max(4, Math.min(at, room - size - 4)) / scale + 'px';
+  fileMenu.style.left = fit(x, box.width, document.documentElement.getBoundingClientRect().width);
+  fileMenu.style.top = fit(y, box.height, innerHeight);
+  fileMenu.firstChild.focus({ preventScroll: true });
+}
+
+// `remove` is left out for files that can't be deleted from here (course notes)
+const LONG_PRESS_MS = 500;
+function addFileMenu(view, key, name, remove) {
+  view.title += `\nRight-click to save${remove ? ' or delete' : ''}`;
+  const open = (x, y) => openFileMenu(view, x, y, [
+    { label: window.files?.sharePdf ? 'Save or share' : 'Save', run: () => savePdfCopy(key, name) },
+    ...(remove ? [{ label: 'Delete', danger: true, run: remove }] : []),
+  ]);
+  view.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    clearTimeout(press);
+    // The menu key has no position of its own
+    const box = view.getBoundingClientRect();
+    if (e.clientX || e.clientY) open(e.clientX, e.clientY);
+    else open(box.left, box.bottom);
+  });
+
+  // Not every phone turns a long press into a right-click (iPhones don't)
+  let press;
+  let start = null;
+  let pressed = false;
+  view.addEventListener('pointerdown', e => {
+    pressed = false;
+    if (e.pointerType === 'mouse') return;
+    start = { x: e.clientX, y: e.clientY };
+    clearTimeout(press);
+    press = setTimeout(() => {
+      pressed = true;
+      open(start.x, start.y);
+    }, LONG_PRESS_MS);
+  });
+  view.addEventListener('pointermove', e => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clearTimeout(press);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    view.addEventListener(type, () => clearTimeout(press));
+  }
+  // Letting go after a long press would otherwise open the file too
+  view.addEventListener('click', e => {
+    if (!pressed) return;
+    pressed = false;
+    e.stopImmediatePropagation();
+  }, true);
+}
+
+document.addEventListener('pointerdown', e => {
+  if (!fileMenu.hidden && !fileMenu.contains(e.target)) closeFileMenu();
+}, true);
+// Before anything else that uses these keys, e.g. Escape closing the Courses window behind it
+window.addEventListener('keydown', e => {
+  if (fileMenu.hidden) return;
+  const items = [...fileMenu.children];
+  const at = items.indexOf(document.activeElement);
+  if (e.key === 'Escape' || e.key === 'Tab') {
+    const view = fileMenuFor;
+    closeFileMenu();
+    view.focus();
+  } else if (e.key === 'ArrowDown') items[(at + 1) % items.length].focus();
+  else if (e.key === 'ArrowUp') items[(at - 1 + items.length) % items.length].focus();
+  else return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+window.addEventListener('scroll', closeFileMenu, true);
+window.addEventListener('resize', closeFileMenu);
+window.addEventListener('blur', closeFileMenu);
+
+// Deletes one of a task's files. The file itself is kept until Undo is no longer offered.
+function removeTaskFile({ id }, kind) {
+  const find = () => tasks.find(t => t.id === id); // Syncing can replace the task meanwhile
+  const task = find();
+  if (!task?.[kind.field]) return;
+  const { [kind.field]: name, [kind.rev]: rev } = task;
+  delete task[kind.field];
+  delete task[kind.rev];
+  save();
+  render();
+  const timer = setTimeout(() => {
+    if (!find()?.[kind.field]) deletePdf(kind.key(id)); // Unless another has been added in its place
+  }, UNDO_SECONDS * 1000 + 500);
+  showMessage(`Deleted ${kind.label.toLowerCase()} for ${taskTitle(task)}`, false, {
+    label: 'Undo',
+    fn: () => {
+      const current = find();
+      if (!current || current[kind.field]) return;
+      clearTimeout(timer);
+      current[kind.field] = name;
+      if (rev) current[kind.rev] = rev;
+      save();
+      render();
+    },
+  });
 }
 
 // Selecting tasks
@@ -1728,7 +1850,7 @@ function renderCourses() {
     format.type = 'text';
     format.className = 'course-format';
     format.placeholder = 'Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf';
-    format.title = '{sheet} is replaced with the sheet number, and {FirstName}, {LastName} and {Initials} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)';
+    format.title = '{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)';
     format.value = course.fileFormat || '';
     const preview = document.createElement('div');
     preview.className = 'format-preview';
@@ -1750,6 +1872,7 @@ function renderCourses() {
       view.title = `Course notes: ${file.name} (opens in your browser)`;
       view.textContent = `📚 ${file.name}`;
       view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, true));
+      addFileMenu(view, noteKey(course, file), file.name);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'pdf-remove';

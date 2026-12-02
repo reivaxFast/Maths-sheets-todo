@@ -92,7 +92,7 @@
                 <input id="course-email" type="email" placeholder="Tutor email" required>
                 <button type="submit">Add course</button>
                 <textarea id="course-notes" rows="2" placeholder="Submission notes, e.g. upload to Moodle, print and hand in…"></textarea>
-                <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName}, {LastName} and {Initials} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)">
+                <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)">
                 <div id="course-format-preview" class="format-preview"></div>
             </form>
         </div>
@@ -130,12 +130,13 @@
             <div class="setting">
                 <div class="setting-text">
                     <strong>Your name</strong>
-                    <span class="muted">Fills in {FirstName}, {LastName} and {Initials} in courses' submission file names and in email text. Initials come from your name unless you type your own, e.g. to add a middle name.</span>
+                    <span class="muted">Fills in {FirstName}, {LastName}, {FirstInitial} and {LastInitial} in courses' submission file names and in email text. Initials come from your names unless you type your own.</span>
                 </div>
                 <div class="name-fields">
                     <input id="first-name" type="text" maxlength="60" placeholder="First name" aria-label="First name" autocomplete="given-name">
+                    <input id="first-initial" type="text" maxlength="10" placeholder="Initial" aria-label="First name initial" autocomplete="off">
                     <input id="last-name" type="text" maxlength="60" placeholder="Last name" aria-label="Last name" autocomplete="family-name">
-                    <input id="initials" type="text" maxlength="10" placeholder="Initials" aria-label="Initials" autocomplete="off">
+                    <input id="last-initial" type="text" maxlength="10" placeholder="Initial" aria-label="Last name initial" autocomplete="off">
                 </div>
             </div>
             <div class="setting">
