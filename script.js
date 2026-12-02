@@ -1127,7 +1127,7 @@ async function draftEmail(picked, combined = false) {
       return;
     } finally {
       combinedBtn.disabled = false;
-      combinedBtn.textContent = '✉ Draft as combined';
+      combinedBtn.textContent = 'Draft as combined';
     }
   } else {
     attachments = await Promise.all(blobs.map(async ({ task, blob }) =>
