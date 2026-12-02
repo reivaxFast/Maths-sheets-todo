@@ -128,7 +128,9 @@ function applyTheme() {
     // The phone's status bar and the installed app's title bar match the page
     document.querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', { light: '#faf9f5', dark: '#191919', classic: '#1e1e2e' }[theme]);
-    // Android app: dark status bar icons on the light theme, light ones otherwise
+    // Android app: dark status bar icons on the light theme, light ones otherwise, and the colour
+    // behind them (BackdropPlugin.java, which setStyle then paints, so it must come first)
+    window.Capacitor?.Plugins?.Backdrop?.setTheme({ theme }).catch(() => {});
     window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
   };
   // A change of theme crossfades the whole page at once (fading each colour separately made

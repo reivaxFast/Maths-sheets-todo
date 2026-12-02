@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="backdrop_light">#FAF9F5</color>
+    <color name="backdrop_dark">#191919</color>
+    <color name="backdrop_classic">#1E1E2E</color>
+</resources>

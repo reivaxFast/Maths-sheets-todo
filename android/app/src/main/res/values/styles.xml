@@ -23,4 +23,15 @@
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
+
+    <!-- Behind the system bars, for each theme of the page (BackdropPlugin). These match the bg colours in style.css. -->
+    <style name="BackdropLight">
+        <item name="android:windowBackground">@color/backdrop_light</item>
+    </style>
+    <style name="BackdropDark">
+        <item name="android:windowBackground">@color/backdrop_dark</item>
+    </style>
+    <style name="BackdropClassic">
+        <item name="android:windowBackground">@color/backdrop_classic</item>
+    </style>
 </resources>
