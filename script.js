@@ -966,13 +966,8 @@ function render() {
       options.append(btn);
     }
 
-    const del = document.createElement('button');
-    del.className = 'delete';
-    del.title = 'Delete task';
-    del.textContent = '×';
-    del.addEventListener('click', () => deleteTask(task));
-
-    li.append(info, options, del);
+    // Deleting is in the selection bar: tick the task, then Delete
+    li.append(info, options);
     document.getElementById('list-' + section).append(li);
   }
 
@@ -1003,6 +998,7 @@ const selectionText = document.getElementById('selection-text');
 const draftBtn = document.getElementById('draft-email-btn');
 const combinedBtn = document.getElementById('draft-combined-btn');
 const pinBtn = document.getElementById('pin-btn');
+const deleteTasksBtn = document.getElementById('delete-tasks-btn');
 
 function selectedTasks() {
   return tasks.filter(t => selected.has(t.id));
@@ -1019,6 +1015,7 @@ function renderSelection() {
   const unpin = picked.every(t => t.pinned);
   pinBtn.textContent = unpin ? '📌 Unpin' : '📌 Pin to top';
   pinBtn.title = unpin ? 'Put them back in their own lists' : 'Keep them at the top, even once submitted';
+  deleteTasksBtn.title = picked.length === 1 ? 'Delete this task' : `Delete these ${picked.length} tasks`;
 
   const plan = planEmail(picked);
   // Pinning doesn't need a tutor, so a problem with emailing only stops the email buttons
@@ -1065,6 +1062,11 @@ document.getElementById('clear-selection-btn').addEventListener('click', () => {
   render();
 });
 draftBtn.addEventListener('click', () => draftEmail(selectedTasks()));
+deleteTasksBtn.addEventListener('click', () => {
+  const picked = selectedTasks();
+  selected.clear();
+  deleteTasks(picked);
+});
 pinBtn.addEventListener('click', () => {
   const picked = selectedTasks();
   const pin = !picked.every(t => t.pinned);
@@ -1246,21 +1248,23 @@ function buildEmail({ to, toName, subject, body, attachments }) {
 const UNDO_SECONDS = 8;
 
 // The PDFs are kept until the undo window has passed, so Undo brings them back too
-function deleteTask(task) {
-  const index = tasks.indexOf(task);
-  tasks.splice(index, 1);
+// Deletes tasks, with Undo for a few seconds. Their PDFs are only removed once that's passed.
+function deleteTasks(list) {
+  // Remembered with their places, so Undo puts each back where it was
+  const removed = list.map(task => ({ task, index: tasks.indexOf(task) })).sort((a, b) => a.index - b.index);
+  for (const { task } of removed) tasks.splice(tasks.indexOf(task), 1);
   save();
   render();
 
-  const keys = pdfKeys(task);
+  const keys = list.flatMap(pdfKeys);
   const pdfTimer = keys.length
     ? setTimeout(() => keys.forEach(deletePdf), UNDO_SECONDS * 1000 + 500)
     : null;
-  showMessage(`Deleted ${taskTitle(task)}`, false, {
+  showMessage(`Deleted ${list.length === 1 ? taskTitle(list[0]) : `${list.length} tasks`}`, false, {
     label: 'Undo',
     fn: () => {
       clearTimeout(pdfTimer);
-      tasks.splice(Math.min(index, tasks.length), 0, task);
+      for (const { task, index } of removed) tasks.splice(Math.min(index, tasks.length), 0, task);
       save();
       render();
     },

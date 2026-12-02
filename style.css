@@ -707,7 +707,6 @@ h2 {
     }
     /* The delete button sits beside the title, and the status buttons get a row of their own */
     .info { flex: 1 1 0; }
-    .task .delete { align-self: flex-start; }
     .options { flex: 1 1 100%; order: 1; }
     .opt { flex: 1; padding: 0.45rem 0.3rem; }
     .pdf button { padding: 0.35rem 0.6rem; font-size: 0.85rem; }
@@ -800,6 +799,13 @@ h2 {
     font-weight: 600;
 }
 #pin-btn:hover { border-color: var(--accent); }
+#delete-tasks-btn {
+    background: transparent;
+    color: var(--danger-text);
+    border: 1px solid var(--danger-border);
+    font-weight: 600;
+}
+#delete-tasks-btn:hover { background: var(--danger-bg); }
 section[hidden] { display: none; }
 #clear-selection-btn {
     background: transparent;
