@@ -22,7 +22,8 @@
     "dist": "electron-builder --win --publish never",
     "build:web": "node scripts/build-web.js",
     "android": "node scripts/build-web.js --android && cap sync android",
-    "build:vendor": "node scripts/build-vendor.js"
+    "build:vendor": "node scripts/build-vendor.js",
+    "version": "node scripts/write-version.js && git add version.js"
   },
   "build": {
     "appId": "com.xavierhoward.todo",
@@ -35,6 +36,7 @@
       "sync.js",
       "mobile.js",
       "web.js",
+      "version.js",
       "script.js",
       "claude.js",
       "vendor/**",

@@ -196,6 +196,7 @@ document.getElementById('sheet-colours-reset').addEventListener('click', () => {
   pickSheetColours();
 });
 
+document.getElementById('app-version').textContent = typeof APP_VERSION === 'string' ? `Version ${APP_VERSION}` : '';
 const closeSettings = () => (settingsModal.hidden = true);
 document.getElementById('settings-btn').addEventListener('click', () => {
   showSettings();

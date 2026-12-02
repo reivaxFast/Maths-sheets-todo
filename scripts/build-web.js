@@ -13,6 +13,7 @@ const out = path.join(root, 'www');
 const files = [
   'index.html',
   'style.css',
+  'version.js',
   'script.js',
   'claude.js',
   'vendor/', // Folders end in /: copied whole (built by scripts/build-vendor.js)

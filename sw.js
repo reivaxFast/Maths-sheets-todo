@@ -10,6 +10,7 @@ const APP_FILES = [
   './',
   'index.html',
   'style.css',
+  'version.js',
   'script.js',
   'claude.js',
   'sync.js',

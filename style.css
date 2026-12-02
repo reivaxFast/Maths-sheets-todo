@@ -1305,3 +1305,6 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .setting-problem[hidden], .sheet-colours[hidden], .sheet-preview[hidden] { display: none; }
 .setting .segmented { align-self: flex-start; }
 @media (max-width: 420px) { .segmented button { padding: 0.4rem 0.55rem; font-size: 0.85rem; } }
+
+/* Which version this is, at the bottom of Settings */
+.app-version { margin: 0.25rem 0 0; font-size: 0.8rem; text-align: center; color: var(--muted); }
