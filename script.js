@@ -33,6 +33,7 @@ const SETTINGS_STORAGE = 'settings';
 const SETTING_CHOICES = {
   theme: ['device', 'light', 'dark', 'classic'],
   sheets: ['light', 'dark', 'device', 'custom'],
+  marked: ['light', 'dark', 'device'], // Marked work, as for sheets
   reminder: ['off', '1h', '3h', '1d', 'custom'],
   claude: ['show', 'hide'],
 };
@@ -111,10 +112,12 @@ function sheetColourProblem({ bg, text }) {
 }
 
 const deviceDark = matchMedia('(prefers-color-scheme: dark)');
-// The colours lecture notes and problem sheets open in right now, or null to open them as they are
-function sheetColoursNow() {
-  if (settings.sheets === 'custom') return sheetColours();
-  if (settings.sheets === 'dark' || (settings.sheets === 'device' && deviceDark.matches)) return DEFAULT_SHEET_COLOURS;
+// The colours files open in right now, or null to open them as they are. `setting` is the one that
+// covers them: 'sheets' (lecture notes and problem sheets) or 'marked' (marked work).
+function sheetColoursNow(setting) {
+  const choice = settings[setting];
+  if (choice === 'custom') return sheetColours();
+  if (choice === 'dark' || (choice === 'device' && deviceDark.matches)) return DEFAULT_SHEET_COLOURS;
   return null;
 }
 
@@ -492,9 +495,9 @@ function courseOf(task) {
 // `display` is the short name on task cards (the real file name is in the button's tooltip,
 // and is still used when opening, saving, sharing and emailing).
 const PDF_KINDS = {
-  problem: { field: 'problemName', rev: 'problemRev', darkable: true, key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
+  problem: { field: 'problemName', rev: 'problemRev', darkable: 'sheets', key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
   work: { field: 'pdfName', rev: 'pdfRev', key: id => id, icon: '📄', label: 'Submission', display: 'Submission', scannable: true, types: ['pdf', 'html', 'htm', 'py'] },
-  marked: { field: 'markedName', rev: 'markedRev', key: id => `${id}:marked`, icon: '✅', label: 'Marked work', display: 'Marked work', afterSubmit: true, scannable: true },
+  marked: { field: 'markedName', rev: 'markedRev', darkable: 'marked', key: id => `${id}:marked`, icon: '✅', label: 'Marked work', display: 'Marked work', afterSubmit: true, scannable: true },
 };
 
 function pdfKeys(task) {
@@ -709,8 +712,9 @@ function showCodeFile(name, text) {
   close.focus();
 }
 
-// `darkable`: lecture notes and problem sheets, which open in dark mode when it's on (Settings)
-async function openPdf(key, name, darkable = false) {
+// `darkable`: the setting that decides the colours it opens in (see sheetColoursNow); submissions
+// have none and always open as they are
+async function openPdf(key, name, darkable) {
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
@@ -725,7 +729,7 @@ async function openPdf(key, name, darkable = false) {
     showCodeFile(name, await blob.text());
     return;
   }
-  const colours = darkable && sheetColoursNow();
+  const colours = darkable && sheetColoursNow(darkable);
   if (colours) {
     try {
       blob = await darkPdf(key, blob, colours);
@@ -949,7 +953,7 @@ async function mergePdfs(blobs) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-// Dark mode for lecture notes and problem sheets (Settings), in the colours chosen there.
+// Dark mode for lecture notes, problem sheets and marked work (Settings), in the colours chosen there.
 // Every colour c on the page (each of red, green and blue, from 0 to 1) becomes
 // text + (background − text)·c, so white paper turns the background colour, black text the text
 // colour, and coloured graphs move along with them, staying as distinct as the colours allow
@@ -961,6 +965,68 @@ async function mergePdfs(blobs) {
 // e.g. #191919 on #E6E6E6 text: Multiply by 205/255, then Difference with 230/255.
 // Dark copies are kept until the app closes, so opening the same notes again is instant.
 const darkCopies = new Map();
+
+// Annotations (e.g. a tutor's pen strokes and typed comments) are drawn over the page, so the layers
+// wouldn't reach them, and dark ink would be lost on the dark background. This returns the drawing
+// commands that put them into the page itself. The annotations stay, with nothing left to draw, so
+// their pop-up comments still open; typed text goes, since its words are now on the page. Links, forms and
+// sticky notes (icons with their own background), are left alone.
+function drawAnnotations(page, multiply) {
+  const { PDFName, PDFDict, PDFStream, PDFArray, PDFNumber } = window.PDFLib;
+  const ctx = page.doc.context;
+  const name = text => PDFName.of(text);
+  const annots = page.node.Annots();
+  const numbers = array => (array instanceof PDFArray
+    ? array.asArray().map(n => ctx.lookup(n)).map(n => (n instanceof PDFNumber ? n.asNumber() : NaN)) : []);
+  let commands = '';
+  for (let i = (annots?.size() ?? 0) - 1; i >= 0; i--) {
+    const annot = annots.lookup(i);
+    if (!(annot instanceof PDFDict)) continue;
+    const type = annot.lookup(name('Subtype'));
+    if ([name('Link'), name('Popup'), name('Text'), name('Widget')].includes(type)) continue;
+    const flags = annot.lookup(name('F'));
+    if (flags instanceof PDFNumber && flags.asNumber() & (2 | 32)) continue; // Hidden, or not for viewing
+    // The normal appearance: a drawing, or one for each state (e.g. a ticked box)
+    let from = annot.lookup(name('AP'));
+    let key = name('N');
+    if (from instanceof PDFDict && from.lookup(key) instanceof PDFDict) {
+      from = from.lookup(key);
+      key = annot.lookup(name('AS'));
+    }
+    const look = from instanceof PDFDict && key instanceof PDFName && from.lookup(key);
+    if (!(look instanceof PDFStream)) continue;
+    const rect = numbers(annot.lookup(name('Rect')));
+    const box = numbers(look.dict.lookup(name('BBox')));
+    const matrix = numbers(look.dict.lookup(name('Matrix')));
+    const [a, b, c, d, e, f] = matrix.length === 6 ? matrix : [1, 0, 0, 1, 0, 0];
+    // As the PDF standard says: the box, turned by its matrix, is stretched to fit the rectangle
+    const corners = [[0, 1], [0, 3], [2, 1], [2, 3]].map(([x, y]) =>
+      [a * box[x] + c * box[y] + e, b * box[x] + d * box[y] + f]);
+    const xs = corners.map(p => p[0]);
+    const ys = corners.map(p => p[1]);
+    const [left, bottom] = [Math.min(...xs), Math.min(...ys)];
+    const [width, height] = [Math.max(...xs) - left, Math.max(...ys) - bottom];
+    const sx = width ? Math.abs(rect[2] - rect[0]) / width : 1;
+    const sy = height ? Math.abs(rect[3] - rect[1]) / height : 1;
+    const place = [sx, 0, 0, sy, Math.min(rect[0], rect[2]) - left * sx, Math.min(rect[1], rect[3]) - bottom * sy];
+    if (!place.every(Number.isFinite)) continue;
+    look.dict.set(name('Type'), name('XObject'));
+    look.dict.set(name('Subtype'), name('Form'));
+    const drawing = page.node.newXObject('Annotation', from.get(key));
+    // Last to first, so each goes before those already there
+    const blend = type === name('Highlight') ? `${multiply} gs ` : ''; // Over text without hiding it
+    commands = `q ${blend}${place.map(n => n.toFixed(5)).join(' ')} cm ${drawing} Do Q\n` + commands;
+    if (type === name('FreeText')) {
+      annots.remove(i);
+      continue;
+    }
+    const blank = ctx.register(ctx.stream('', { Type: 'XObject', Subtype: 'Form', BBox: box }));
+    annot.set(name('AP'), ctx.obj({ N: blank }));
+    annot.delete(name('AS'));
+  }
+  return commands;
+}
+
 const pdfRgb = rgb => rgb.map(v => v.toFixed(6)).join(' ');
 async function darkPdf(key, blob, { bg, text } = sheetColours()) {
   const id = `${key}|${blob.size}|${bg}|${text}`;
@@ -985,7 +1051,7 @@ async function darkPdf(key, blob, { bg, text } = sheetColours()) {
     const d = page.node.newExtGState('DarkDifference', difference);
     // The page's own drawing is wrapped in q … Q, so nothing it leaves set affects the layers
     const before = ctx.register(ctx.flateStream(`q 1 1 1 rg ${box} Q q\n`));
-    const after = ctx.register(ctx.flateStream('\nQ ' +
+    const after = ctx.register(ctx.flateStream('\nQ ' + drawAnnotations(page, m) +
       (flip.some(Boolean) ? `q ${d} gs ${pdfRgb(flip)} rg ${box} Q ` : '') +
       `q ${m} gs ${pdfRgb(scale)} rg ${box} Q q ${d} gs ${pdfRgb(lighter)} rg ${box} Q\n`));
     if (!page.node.wrapContentStreams(before, after)) {
@@ -1115,7 +1181,7 @@ function render() {
       view.title = `Course notes: ${file.name}`;
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
-      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, true));
+      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'sheets'));
       addFileMenu(view, noteKey(taskCourse, file), file.name);
       pdf.append(view);
     });
@@ -1873,7 +1939,7 @@ function renderCourses() {
       view.className = 'pdf-link';
       view.title = `Course notes: ${file.name} (opens in your browser)`;
       view.textContent = `📚 ${file.name}`;
-      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, true));
+      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, 'sheets'));
       addFileMenu(view, noteKey(course, file), file.name);
       const remove = document.createElement('button');
       remove.type = 'button';
