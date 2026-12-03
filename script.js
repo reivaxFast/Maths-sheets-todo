@@ -26,17 +26,18 @@ let courses = load('courses');
 // Settings. Kept on this device, and in the account when signed in to sync (see sync.js)
 const SETTINGS_STORAGE = 'settings';
 // theme: 'device' (light or dark, as the device is set), 'light', 'dark' or 'classic'
-// sheets, the colours lecture notes and problem sheets open in: 'light' (as they are), 'dark',
+// sheets, the colours the PDFs in darkFiles open in: 'light' (as they are), 'dark',
 // 'device' (dark when the device is in dark mode) or 'custom' (sheetBg and sheetText)
 // reminder, how long before a deadline to notify: 'custom' uses reminderAmount and reminderUnit
 // claude: whether the Ask Claude buttons are shown
 const SETTING_CHOICES = {
   theme: ['device', 'light', 'dark', 'classic'],
   sheets: ['light', 'dark', 'device', 'custom'],
-  marked: ['light', 'dark', 'device'], // Marked work, as for sheets
   reminder: ['off', '1h', '3h', '1d', 'custom'],
   claude: ['show', 'hide'],
 };
+// The files that can be recoloured: lecture notes, and each of PDF_KINDS
+const DARK_FILES = ['notes', 'problem', 'work', 'marked'];
 const REMINDER_UNITS = { minutes: 60e3, hours: 3600e3, days: 86400e3 };
 const isReminderAmount = n => Number.isInteger(n) && n >= 1 && n <= 999;
 const NAME_SETTINGS = ['firstName', 'lastName', 'firstInitial', 'lastInitial'];
@@ -53,6 +54,7 @@ function settingsFrom(saved) {
   for (const [name, choices] of Object.entries(SETTING_CHOICES)) {
     if (!choices.includes(s[name])) s[name] = choices[0];
   }
+  s.darkFiles = Array.isArray(s.darkFiles) ? DARK_FILES.filter(f => s.darkFiles.includes(f)) : ['notes', 'problem'];
   if (!isReminderAmount(s.reminderAmount) || !Object.hasOwn(REMINDER_UNITS, s.reminderUnit)) {
     s.reminderAmount = 12;
     s.reminderUnit = 'hours';
@@ -73,7 +75,7 @@ try {
   settings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE));
 } catch {}
 settings = settingsFrom(settings);
-// The colours dark sheets and notes open in (Settings)
+// The colours recoloured PDFs open in (Settings)
 const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 const DEFAULT_SHEET_COLOURS = { bg: '#191919', text: '#e6e6e6' };
 const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -112,12 +114,11 @@ function sheetColourProblem({ bg, text }) {
 }
 
 const deviceDark = matchMedia('(prefers-color-scheme: dark)');
-// The colours files open in right now, or null to open them as they are. `setting` is the one that
-// covers them: 'sheets' (lecture notes and problem sheets) or 'marked' (marked work).
-function sheetColoursNow(setting) {
-  const choice = settings[setting];
-  if (choice === 'custom') return sheetColours();
-  if (choice === 'dark' || (choice === 'device' && deviceDark.matches)) return DEFAULT_SHEET_COLOURS;
+// The colours a kind of file (one of DARK_FILES) opens in right now, or null to open it as it is
+function sheetColoursNow(file) {
+  if (!settings.darkFiles.includes(file)) return null;
+  if (settings.sheets === 'custom') return sheetColours();
+  if (settings.sheets === 'dark' || (settings.sheets === 'device' && deviceDark.matches)) return DEFAULT_SHEET_COLOURS;
   return null;
 }
 
@@ -216,12 +217,15 @@ function resizeSmoothly(change) {
   }
 }
 
+const darkFiles = settingsModal.querySelector('.dark-files');
 function showSettings(slide = false) {
   for (const group of settingGroups) {
     for (const b of group.querySelectorAll('button')) {
       b.setAttribute('aria-checked', String(b.dataset.value === settings[group.dataset.setting]));
     }
   }
+  darkFiles.hidden = settings.sheets === 'light';
+  for (const box of darkFiles.querySelectorAll('input')) box.checked = settings.darkFiles.includes(box.value);
   // The colour pickers are for Custom; the preview shows any choice that changes the colours
   settingsModal.querySelector('.sheet-colours').hidden = settings.sheets !== 'custom';
   const colours = settings.sheets === 'light' ? null : settings.sheets === 'custom' ? sheetColours() : DEFAULT_SHEET_COLOURS;
@@ -250,7 +254,11 @@ for (const group of settingGroups) {
     }
   });
 }
-// Background and text colours for dark sheets and notes. Colours that would make text hard to
+darkFiles.addEventListener('change', () => {
+  settings.darkFiles = [...darkFiles.querySelectorAll('input:checked')].map(box => box.value);
+  saveSettings();
+});
+// Background and text colours for recoloured PDFs. Colours that would make text hard to
 // read, or graphs in the notes blend in, are shown in the preview but not saved.
 const sheetBgInput = document.getElementById('sheet-bg');
 const sheetTextInput = document.getElementById('sheet-text');
@@ -495,9 +503,9 @@ function courseOf(task) {
 // `display` is the short name on task cards (the real file name is in the button's tooltip,
 // and is still used when opening, saving, sharing and emailing).
 const PDF_KINDS = {
-  problem: { field: 'problemName', rev: 'problemRev', darkable: 'sheets', key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
+  problem: { field: 'problemName', rev: 'problemRev', key: id => `${id}:problem`, icon: '📋', label: 'Problem sheet', display: 'Sheet' },
   work: { field: 'pdfName', rev: 'pdfRev', key: id => id, icon: '📄', label: 'Submission', display: 'Submission', scannable: true, types: ['pdf', 'html', 'htm', 'py'] },
-  marked: { field: 'markedName', rev: 'markedRev', darkable: 'marked', key: id => `${id}:marked`, icon: '✅', label: 'Marked work', display: 'Marked work', afterSubmit: true, scannable: true },
+  marked: { field: 'markedName', rev: 'markedRev', key: id => `${id}:marked`, icon: '✅', label: 'Marked work', display: 'Marked work', afterSubmit: true, scannable: true },
 };
 
 function pdfKeys(task) {
@@ -541,7 +549,11 @@ async function pdfStore(mode, fn) {
     req.onerror = () => reject(req.error);
   });
 }
-const putPdf = (id, file) => pdfStore('readwrite', s => s.put(file, id));
+const putPdf = async (id, file) => {
+  await pdfStore('readwrite', s => s.put(file, id));
+  // Recoloured copies of the file it replaces (see darkPdf)
+  for (const copy of [...darkCopies.keys()]) if (copy.startsWith(`${id}|`)) darkCopies.delete(copy);
+};
 const getPdf = id => pdfStore('readonly', s => s.get(id));
 const deletePdf = id => pdfStore('readwrite', s => s.delete(id));
 
@@ -712,9 +724,8 @@ function showCodeFile(name, text) {
   close.focus();
 }
 
-// `darkable`: the setting that decides the colours it opens in (see sheetColoursNow); submissions
-// have none and always open as they are
-async function openPdf(key, name, darkable) {
+// `file`: which of DARK_FILES it is, for the colours it opens in
+async function openPdf(key, name, file) {
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
@@ -729,7 +740,7 @@ async function openPdf(key, name, darkable) {
     showCodeFile(name, await blob.text());
     return;
   }
-  const colours = darkable && sheetColoursNow(darkable);
+  const colours = isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
   if (colours) {
     try {
       blob = await darkPdf(key, blob, colours);
@@ -953,7 +964,7 @@ async function mergePdfs(blobs) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-// Dark mode for lecture notes, problem sheets and marked work (Settings), in the colours chosen there.
+// Dark mode for PDFs (Settings), in the colours chosen there.
 // Every colour c on the page (each of red, green and blue, from 0 to 1) becomes
 // text + (background − text)·c, so white paper turns the background colour, black text the text
 // colour, and coloured graphs move along with them, staying as distinct as the colours allow
@@ -1140,7 +1151,7 @@ function render() {
 
     const pdf = document.createElement('div');
     pdf.className = 'pdf';
-    for (const kind of Object.values(PDF_KINDS)) {
+    for (const [kindId, kind] of Object.entries(PDF_KINDS)) {
       const name = pdfName(task, kind);
       if (name) {
         const view = document.createElement('button');
@@ -1151,7 +1162,7 @@ function render() {
         view.textContent = isPdfName(name)
           ? `${kind.icon} ${kind.display}`
           : `💻 ${kind.display} · ${fileExt(name).toUpperCase()}`;
-        view.addEventListener('click', () => openPdf(kind.key(task.id), name, kind.darkable));
+        view.addEventListener('click', () => openPdf(kind.key(task.id), name, kindId));
         pdf.append(view);
         addFileMenu(view, kind.key(task.id), name, () => removeTaskFile(task, kind));
       } else if (!kind.afterSubmit || task.status === 'submitted') {
@@ -1181,7 +1192,7 @@ function render() {
       view.title = `Course notes: ${file.name}`;
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
-      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'sheets'));
+      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'notes'));
       addFileMenu(view, noteKey(taskCourse, file), file.name);
       pdf.append(view);
     });
@@ -1939,7 +1950,7 @@ function renderCourses() {
       view.className = 'pdf-link';
       view.title = `Course notes: ${file.name} (opens in your browser)`;
       view.textContent = `📚 ${file.name}`;
-      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, 'sheets'));
+      view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, 'notes'));
       addFileMenu(view, noteKey(course, file), file.name);
       const remove = document.createElement('button');
       remove.type = 'button';

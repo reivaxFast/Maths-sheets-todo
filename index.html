@@ -153,14 +153,20 @@
             </div>
             <div class="setting">
                 <div class="setting-text">
-                    <strong id="sheets-label">Lecture notes and problem sheets</strong>
-                    <span class="muted">Light opens them as they are. Match device is dark when your device is. Submissions always open as they are.</span>
+                    <strong id="sheets-label">PDF colours</strong>
+                    <span class="muted">Light opens PDFs as they are. With the others, you choose which files to recolour. Match device is dark when your device is. The files themselves aren't changed.</span>
                 </div>
                 <div class="segmented" role="radiogroup" aria-labelledby="sheets-label" data-setting="sheets">
                     <button type="button" role="radio" data-value="light">Light</button>
                     <button type="button" role="radio" data-value="dark">Dark</button>
                     <button type="button" role="radio" data-value="device">Match device</button>
                     <button type="button" role="radio" data-value="custom">Custom</button>
+                </div>
+                <div class="dark-files" role="group" aria-label="Files to recolour" hidden>
+                    <label><input type="checkbox" value="notes"> Lecture notes</label>
+                    <label><input type="checkbox" value="problem"> Problem sheets</label>
+                    <label><input type="checkbox" value="work"> Submissions</label>
+                    <label><input type="checkbox" value="marked"> Marked work</label>
                 </div>
                 <div class="sheet-colours" hidden>
                     <label class="colour-pick">
@@ -180,17 +186,6 @@
                     <figure><div id="sheet-preview-after"></div><figcaption>How it opens</figcaption></figure>
                 </div>
                 <p id="sheet-colours-problem" class="setting-problem" role="alert" hidden></p>
-            </div>
-            <div class="setting">
-                <div class="setting-text">
-                    <strong id="marked-label">Marked work</strong>
-                    <span class="muted">Dark flips every colour, so a tutor's red pen turns turquoise. The saved file isn't changed.</span>
-                </div>
-                <div class="segmented" role="radiogroup" aria-labelledby="marked-label" data-setting="marked">
-                    <button type="button" role="radio" data-value="light">Light</button>
-                    <button type="button" role="radio" data-value="dark">Dark</button>
-                    <button type="button" role="radio" data-value="device">Match device</button>
-                </div>
             </div>
             <div class="setting">
                 <div class="setting-text">
