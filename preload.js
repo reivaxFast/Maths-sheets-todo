@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('files', {
-    openPdf: (name, data) => ipcRenderer.invoke('open-pdf', name, data),
+    openPdf: (name, data, page) => ipcRenderer.invoke('open-pdf', name, data, page),
     onImportFile: callback => ipcRenderer.on('import-file', (event, file) => callback(file)),
     openEmailDraft: eml => ipcRenderer.invoke('open-email-draft', eml),
     claudeUpload: upload => ipcRenderer.invoke('claude-upload', upload),

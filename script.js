@@ -724,8 +724,8 @@ function showCodeFile(name, text) {
   close.focus();
 }
 
-// `file`: which of DARK_FILES it is, for the colours it opens in
-async function openPdf(key, name, file) {
+// `file`: which of DARK_FILES it is, for the colours it opens in. `page`: the page to open at.
+async function openPdf(key, name, file, page) {
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
@@ -750,13 +750,176 @@ async function openPdf(key, name, file) {
   }
   if (window.files) {
     // In the app: saved to a temp file and opened in the default browser
-    const result = await window.files.openPdf(name, await blob.arrayBuffer());
+    // (the browser's PDF viewer opens at `page`; Android's don't take one)
+    const result = await window.files.openPdf(name, await blob.arrayBuffer(), page);
     if (!result.ok) showMessage("Couldn't open that PDF in your browser.", true);
   } else {
     // Running in a plain browser (e.g. testing): open in a new tab
-    window.open(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })));
+    window.open(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })) + (page > 1 ? `#page=${page}` : ''));
   }
 }
+
+// pdf.js, for showing pages (here) and reading their text (claude.js)
+let pdfjsLoaded = null;
+function loadPdfjs() {
+  pdfjsLoaded ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/pdfjs.js';
+    s.onload = resolve;
+    s.onerror = () => {
+      pdfjsLoaded = null;
+      reject(new Error("Couldn't load vendor/pdfjs.js"));
+    };
+    document.head.append(s);
+  });
+  return pdfjsLoaded;
+}
+
+// Picking the page a task's notes open at, with a preview of it
+const pageModal = document.getElementById('page-modal');
+const pageCanvas = document.getElementById('page-canvas');
+const pageStatus = document.getElementById('page-status');
+const pageNumber = document.getElementById('page-number');
+const pageCount = document.getElementById('page-count');
+const pagePrev = document.getElementById('page-prev');
+const pageNext = document.getElementById('page-next');
+const MAX_PAGE = 99999;
+let pagePick = null; // { task, file, loading, doc, count, want, shown, busy }
+
+async function pickNotesPage(task, course, file) {
+  closeNotesPage();
+  const pick = pagePick = { task, file, doc: null, count: 0 };
+  document.getElementById('page-file').textContent = file.name;
+  pageNumber.value = task.notesPages?.[file.id] || 1;
+  pageNumber.removeAttribute('max');
+  pageCount.textContent = '';
+  pageCanvas.hidden = true;
+  pageStatus.textContent = 'Loading…';
+  updatePageButtons();
+  pageModal.hidden = false;
+  document.getElementById('page-save').focus();
+  try {
+    const key = noteKey(course, file);
+    const blob = await getPdf(key) || await remotePdf(key);
+    if (!blob) throw new Error('Not here');
+    await loadPdfjs();
+    if (pagePick !== pick) return;
+    pick.loading = window.pdfjsLib.getDocument({
+      data: new Uint8Array(await blob.arrayBuffer()),
+      isEvalSupported: false,
+    });
+    const doc = await pick.loading.promise;
+    if (pagePick !== pick) return;
+    pick.doc = doc;
+    pick.count = doc.numPages;
+    pageNumber.max = pick.count;
+    pageCount.textContent = `of ${pick.count}`;
+    if (Number(pageNumber.value) > pick.count) pageNumber.value = pick.count;
+    updatePageButtons();
+    showPagePreview();
+  } catch {
+    if (pagePick === pick) pageStatus.textContent = "Couldn't show these notes here, but you can still type a page number.";
+  }
+}
+
+// The page typed in, kept within the notes' pages
+function chosenPage() {
+  const n = Math.round(Number(pageNumber.value));
+  return Math.min(Math.max(Number.isFinite(n) ? n : 1, 1), pagePick?.count || MAX_PAGE);
+}
+function updatePageButtons() {
+  const n = chosenPage();
+  pagePrev.disabled = n <= 1;
+  pageNext.disabled = n >= (pagePick?.count || MAX_PAGE);
+}
+
+// Draws the chosen page. Pages asked for while one is drawing wait, and only the latest is drawn.
+async function showPagePreview() {
+  const pick = pagePick;
+  if (!pick?.doc) return;
+  pick.want = chosenPage();
+  if (pick.busy) return;
+  pick.busy = true;
+  try {
+    while (pick.shown !== pick.want && pagePick === pick) {
+      const n = pick.want;
+      const page = await pick.doc.getPage(n);
+      const box = pageCanvas.parentElement;
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(box.clientWidth / base.width, box.clientHeight / base.height) * (window.devicePixelRatio || 1);
+      const viewport = page.getViewport({ scale });
+      // Drawn off screen, so the old page stays until the new one is ready
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      if (pagePick !== pick) return;
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = canvas.height;
+      pageCanvas.getContext('2d').drawImage(canvas, 0, 0);
+      pageCanvas.hidden = false;
+      pageStatus.textContent = '';
+      pick.shown = n;
+    }
+  } catch {
+    if (pagePick === pick) {
+      pageCanvas.hidden = true;
+      pageStatus.textContent = "Couldn't show that page.";
+      pick.shown = pick.want;
+    }
+  } finally {
+    pick.busy = false;
+  }
+}
+
+function setNotesPage(page) {
+  const { task, file } = pagePick;
+  const pages = { ...task.notesPages };
+  if (page > 1) pages[file.id] = page;
+  else delete pages[file.id]; // Page 1 is where they open anyway
+  if (Object.keys(pages).length) task.notesPages = pages;
+  else delete task.notesPages;
+  closeNotesPage();
+  save();
+  render();
+}
+function closeNotesPage() {
+  pagePick?.loading?.destroy(); // Frees the notes, which can be large
+  pagePick = null;
+  pageModal.hidden = true;
+}
+
+pageNumber.addEventListener('input', () => {
+  updatePageButtons();
+  if (pageNumber.value !== '') showPagePreview();
+});
+pageNumber.addEventListener('change', () => {
+  pageNumber.value = chosenPage();
+  updatePageButtons();
+});
+pageNumber.addEventListener('keydown', e => {
+  if (e.key === 'Enter') setNotesPage(chosenPage());
+});
+for (const [button, step] of [[pagePrev, -1], [pageNext, 1]]) {
+  button.addEventListener('click', () => {
+    pageNumber.value = chosenPage() + step;
+    pageNumber.value = chosenPage();
+    updatePageButtons();
+    showPagePreview();
+  });
+}
+document.getElementById('page-save').addEventListener('click', () => setNotesPage(chosenPage()));
+document.getElementById('page-clear').addEventListener('click', () => setNotesPage(1));
+document.getElementById('page-close').addEventListener('click', closeNotesPage);
+pageModal.addEventListener('click', e => e.target === pageModal && closeNotesPage());
+document.addEventListener('keydown', e => {
+  if (pageModal.hidden) return;
+  if (e.key === 'Escape') closeNotesPage();
+  // Arrow keys turn the page, except while typing a number
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== pageNumber) {
+    (e.key === 'ArrowLeft' ? pagePrev : pageNext).click();
+  }
+});
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !coursesModal.hidden) closeCourses();
@@ -1192,9 +1355,21 @@ function render() {
       view.title = `Course notes: ${file.name}`;
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
-      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'notes'));
+      const page = task.notesPages?.[file.id];
+      view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'notes', page));
       addFileMenu(view, noteKey(taskCourse, file), file.name);
       pdf.append(view);
+      // The page these notes open at from this task. Not on Android, whose PDF viewers can't be
+      // told a page to open at (tested: Google's ignores one set in the file).
+      if (window.files?.noOpenAtPage) return;
+      const pick = document.createElement('button');
+      pick.className = 'pdf-attach notes-page' + (page ? ' set' : '');
+      pick.textContent = page ? `p. ${page}` : 'Page';
+      pick.title = page
+        ? `${view.textContent.slice(3)} open at page ${page}. Click to change it.`
+        : `Pick a page for ${view.textContent.slice(3)} to open at`;
+      pick.addEventListener('click', () => pickNotesPage(task, taskCourse, file));
+      pdf.append(pick);
     });
 
     // Ask Claude about the worksheet (claude.js), once it has one
@@ -2318,6 +2493,12 @@ async function importText(text) {
     }
   }
 
+  // The pages a task's notes open at: { notesPages: { [note file id]: page } }, or nothing
+  const notesPagesFrom = saved => {
+    const pages = Object.fromEntries(Object.entries(saved && typeof saved === 'object' ? saved : {})
+      .filter(([, n]) => Number.isInteger(n) && n > 1 && n <= MAX_PAGE));
+    return Object.keys(pages).length ? { notesPages: pages } : {};
+  };
   const validStatuses = STATUSES.map(s => s.id);
   let added = 0;
   for (const t of incomingTasks) {
@@ -2340,6 +2521,7 @@ async function importText(text) {
       ...(isTime(t.time) && { time: t.time }),
       status: validStatuses.includes(t.status) ? t.status : null,
       courseId: courseIds.has(t.courseId) ? t.courseId : null,
+      ...notesPagesFrom(t.notesPages),
     };
     await importTaskPdfs(task);
     tasks.push(task);

@@ -24,7 +24,8 @@ function splitCommand(command) {
 }
 
 // Opens a URL in the user's default web browser, read from Windows' http handler
-async function openInBrowser(url) {
+// `fragment`, e.g. #page=5, is only added for a browser: Windows can't open a file link with one
+async function openInBrowser(url, fragment = '') {
     if (process.platform === 'win32') {
         // Newer Windows 11 keeps the current choice under UserChoiceLatest\ProgId and can leave
         // an out-of-date one (often Edge) in UserChoice, so the newer key is checked first
@@ -35,8 +36,8 @@ async function openInBrowser(url) {
         if (command) {
             const [exe, ...args] = splitCommand(command);
             const withUrl = args.some(a => a.includes('%1'))
-                ? args.map(a => a.replace('%1', url))
-                : [...args, url];
+                ? args.map(a => a.replace('%1', url + fragment))
+                : [...args, url + fragment];
             const ok = await new Promise(resolve => {
                 const child = spawn(exe, withUrl, { detached: true, stdio: 'ignore' });
                 child.on('error', () => resolve(false));
@@ -50,14 +51,15 @@ async function openInBrowser(url) {
 }
 
 // The browser can't read the app's own storage, so the PDF is written to a temp file first
-ipcMain.handle('open-pdf', async (event, name, data) => {
+ipcMain.handle('open-pdf', async (event, name, data, page) => {
     try {
         const safeName = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file.pdf';
         // A fresh folder each time so two PDFs with the same name don't overwrite each other
         const dir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'todo-pdf-'));
         const file = path.join(dir, safeName);
         await fs.promises.writeFile(file, Buffer.from(data));
-        await openInBrowser(pathToFileURL(file).href);
+        // The browser's PDF viewer opens at the page given at the end of the link
+        await openInBrowser(pathToFileURL(file).href, Number.isInteger(page) && page > 1 ? `#page=${page}` : '');
         return { ok: true };
     } catch {
         return { ok: false };

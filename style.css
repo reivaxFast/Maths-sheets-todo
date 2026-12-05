@@ -525,7 +525,7 @@ h2 {
     margin-bottom: 1rem;
 }
 .modal-head h2 { margin: 0; }
-#courses-close, #sync-close, #settings-close, #export-close {
+#courses-close, #sync-close, #settings-close, #export-close, #page-close {
     font-size: 0.9rem;
     padding: 0.35rem 0.9rem;
     background: transparent;
@@ -632,6 +632,8 @@ h2 {
     border: 1px dashed var(--border) !important;
 }
 .pdf-attach:hover { color: var(--text-2); border-color: var(--muted) !important; }
+/* The page a task's notes open at: "Page" until one is picked, then e.g. "p. 12" */
+.notes-page.set { color: var(--notes-link); border-style: solid !important; }
 .pdf-link {
     color: var(--link);
     background: var(--soft) !important;
@@ -1432,6 +1434,58 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 /* Dialogs fade in, rising slightly */
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+/* Picking the page a task's notes open at */
+.page-box { width: min(420px, calc(100% - 2rem)); }
+.page-file { margin: -0.5rem 0 0.75rem; font-size: 0.88rem; overflow-wrap: anywhere; }
+.page-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: min(52vh, 420px);
+    margin-bottom: 0.75rem;
+    background: var(--soft);
+    border-radius: 8px;
+}
+.page-preview canvas {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.page-preview canvas[hidden], .page-preview p:empty { display: none; }
+.page-preview p { margin: 0; padding: 1rem; text-align: center; font-size: 0.9rem; }
+.page-controls { display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-bottom: 1rem; }
+.page-controls label { display: flex; align-items: center; gap: 0.4rem; color: var(--text-2); }
+.page-controls input {
+    width: 4.5rem;
+    padding: 0.4rem;
+    font: inherit;
+    text-align: center;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+#page-prev, #page-next {
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    font-size: 1.3rem;
+    line-height: 1;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+#page-prev:disabled, #page-next:disabled { opacity: 0.4; }
+.page-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+#page-save {
+    padding: 0.45rem 1.4rem;
+    font-weight: 600;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+}
 .modal:not([hidden]) { animation: fade-in 0.18s ease; }
 .modal:not([hidden]) > .modal-box { animation: rise-in 0.22s ease; }
 

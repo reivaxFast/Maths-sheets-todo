@@ -163,11 +163,7 @@
     return libsLoaded;
   }
 
-  let pdfjsLoaded = null;
-  const loadPdfjs = () => (pdfjsLoaded ||= loadScript('vendor/pdfjs.js').catch(e => {
-    pdfjsLoaded = null;
-    throw e;
-  }));
+  const loadPdfjs = () => window.loadPdfjs(); // Shared with script.js
 
   const client = () => new window.Anthropic({ apiKey: apiKey(), dangerouslyAllowBrowser: true });
 

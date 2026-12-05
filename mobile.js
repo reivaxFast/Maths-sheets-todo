@@ -53,6 +53,8 @@ if (window.Capacitor?.isNativePlatform()) {
   }
 
   window.files = {
+    // PDF viewers can't be told a page to open at, so notes don't get a page button
+    noOpenAtPage: true,
     // Opens the PDF in whichever PDF viewer is installed
     async openPdf(name, data) {
       try {

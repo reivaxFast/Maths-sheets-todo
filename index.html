@@ -121,6 +121,29 @@
             <p class="export-intro muted">Settings aren't included in either.</p>
         </div>
     </div>
+    <!-- The page of a course's notes that a task's Notes button opens at -->
+    <div id="page-modal" class="modal" hidden>
+        <div class="modal-box page-box" role="dialog" aria-labelledby="page-title">
+            <div class="modal-head">
+                <h2 id="page-title">Open notes at</h2>
+                <button id="page-close" type="button">Close</button>
+            </div>
+            <p id="page-file" class="muted page-file"></p>
+            <div class="page-preview">
+                <canvas id="page-canvas" hidden></canvas>
+                <p id="page-status" class="muted"></p>
+            </div>
+            <div class="page-controls">
+                <button id="page-prev" type="button" aria-label="Previous page">‹</button>
+                <label>Page <input id="page-number" type="number" min="1" step="1" inputmode="numeric"> <span id="page-count"></span></label>
+                <button id="page-next" type="button" aria-label="Next page">›</button>
+            </div>
+            <div class="page-actions">
+                <button id="page-clear" class="link-btn" type="button">Open at the start</button>
+                <button id="page-save" type="button">Save</button>
+            </div>
+        </div>
+    </div>
     <div id="settings-modal" class="modal" hidden>
         <div class="modal-box settings-box">
             <div class="modal-head">

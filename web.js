@@ -45,8 +45,9 @@ if (!window.files && !window.Capacitor?.isNativePlatform()) {
 
   window.files = {
     // Opens in a new tab, where the browser's own PDF viewer shows it
-    async openPdf(name, data) {
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+    // at `page`, if given (the browser's viewer reads it from the end of the link)
+    async openPdf(name, data, page) {
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' })) + (page > 1 ? `#page=${page}` : '');
       const tab = window.open(url, '_blank');
       // Blocked pop-up, or a phone browser that can't show PDFs in a tab: download instead
       if (!tab) download(name, new Blob([data], { type: 'application/pdf' }));
