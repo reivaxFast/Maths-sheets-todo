@@ -217,14 +217,14 @@ body.menu-open #menu-backdrop { opacity: 1; visibility: visible; }
 }
 .menu-title { font-size: 1.2rem; font-weight: 700; }
 /* Term, beside the course filter */
-#term-choices { padding: 2px; }
+#term-choices { box-sizing: border-box; height: 2rem; padding: 2px; flex-wrap: nowrap; }
 /* On a phone it gets a row of its own, above the course filter */
 @media (max-width: 480px) {
     #filter-bar { flex-wrap: wrap; }
     #term-choices { order: -1; flex: 1 1 100%; display: flex; }
     #term-choices button { flex: 1; }
 }
-#term-choices button { padding: 0.25rem 0.65rem; font-size: 0.85rem; }
+#term-choices button { justify-content: center; padding: 0 0.65rem; font-size: 0.85rem; }
 .term-tag { font-weight: 400; color: var(--muted); }
 #menu-close {
     width: 2.2rem;
@@ -444,7 +444,9 @@ section {
     color: var(--muted);
 }
 #course-filter {
-    padding: 0.35rem 0.5rem;
+    box-sizing: border-box;
+    height: 2rem; /* The same as the term switch beside it */
+    padding: 0 0.5rem;
     font: inherit;
     color: var(--text);
     background: var(--surface);
