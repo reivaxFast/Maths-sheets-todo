@@ -274,9 +274,8 @@ darkFiles.addEventListener('change', () => {
   saveSettings();
 });
 
-// Term, in the side menu: only that term's courses and sheets are shown. Kept with the settings.
+// Term, beside the course filter: only that term's courses and sheets are shown. Kept with the settings.
 const termChoices = document.getElementById('term-choices');
-const termBadge = document.getElementById('term-badge');
 termChoices.prepend(Object.assign(document.createElement('span'), { className: 'segmented-pill', hidden: true }));
 for (const b of termChoices.querySelectorAll('button')) b.dataset.label = b.textContent;
 new ResizeObserver(() => movePill(termChoices, false)).observe(termChoices);
@@ -285,7 +284,6 @@ function showTerm(slide) {
     b.setAttribute('aria-checked', String(b.dataset.value === settings.term));
   }
   movePill(termChoices, slide);
-  termBadge.textContent = `${TERM_NAMES[settings.term]} term`;
   document.getElementById('courses-term').textContent = `· ${TERM_NAMES[settings.term]}`;
   document.getElementById('new-course-term').textContent = `to ${TERM_NAMES[settings.term]} term`;
 }
@@ -299,9 +297,7 @@ termChoices.addEventListener('click', e => {
   selected.clear();
   showTerm(true);
   render();
-  setTimeout(() => setMenu(false), 250); // Once the highlight has slid across
 });
-termBadge.addEventListener('click', () => setMenu(true));
 // Background and text colours for recoloured PDFs. Colours that would make text hard to
 // read, or graphs in the notes blend in, are shown in the preview but not saved.
 const sheetBgInput = document.getElementById('sheet-bg');

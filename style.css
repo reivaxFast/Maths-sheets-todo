@@ -216,22 +216,15 @@ body.menu-open #menu-backdrop { opacity: 1; visibility: visible; }
     justify-content: space-between;
 }
 .menu-title { font-size: 1.2rem; font-weight: 700; }
-/* Term, in the side menu */
-.term-switch { display: flex; flex-direction: column; gap: 0.4rem; }
-.term-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-#term-choices { display: flex; flex-wrap: nowrap; }
-#term-choices button { flex: 1; padding: 0.45rem 0.3rem; }
-/* The term shown, beside the title (opens the menu to change it) */
-.term-badge {
-    padding: 0.2rem 0.65rem;
-    font-size: 0.85rem;
-    background: var(--surface);
-    color: var(--text-2);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    white-space: nowrap;
+/* Term, beside the course filter */
+#term-choices { padding: 2px; }
+/* On a phone it gets a row of its own, above the course filter */
+@media (max-width: 480px) {
+    #filter-bar { flex-wrap: wrap; }
+    #term-choices { order: -1; flex: 1 1 100%; display: flex; }
+    #term-choices button { flex: 1; }
 }
-.term-badge:hover { color: var(--strong); border-color: var(--accent); }
+#term-choices button { padding: 0.25rem 0.65rem; font-size: 0.85rem; }
 .term-tag { font-weight: 400; color: var(--muted); }
 #menu-close {
     width: 2.2rem;

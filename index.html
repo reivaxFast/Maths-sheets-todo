@@ -27,20 +27,12 @@
         <button id="menu-btn" type="button" aria-label="Menu" aria-controls="side-menu" aria-expanded="false" title="Menu">
             <span></span><span></span><span></span>
         </button>
-        <h1>Worksheets</h1><button id="term-badge" class="term-badge" type="button" title="The term shown. Change it in the menu"></button>
+        <h1>Worksheets</h1>
         <div id="menu-backdrop"></div>
         <nav id="side-menu" aria-label="Menu">
             <div class="menu-head">
                 <span class="menu-title">Worksheets</span>
                 <button id="menu-close" type="button" aria-label="Close menu" title="Close menu">×</button>
-            </div>
-            <div class="term-switch">
-                <span id="term-label" class="term-label">Term</span>
-                <div id="term-choices" class="segmented" role="radiogroup" aria-labelledby="term-label">
-                    <button type="button" role="radio" data-value="michaelmas">Michaelmas</button>
-                    <button type="button" role="radio" data-value="hilary">Hilary</button>
-                    <button type="button" role="radio" data-value="trinity">Trinity</button>
-                </div>
             </div>
             <div class="actions">
                 <button id="update-btn" type="button" hidden>Update</button>
@@ -64,6 +56,11 @@
     <div id="filter-bar">
         <label for="course-filter">Show</label>
         <select id="course-filter"></select>
+        <div id="term-choices" class="segmented" role="radiogroup" aria-label="Term" title="The term whose courses and sheets are shown">
+            <button type="button" role="radio" data-value="michaelmas">Michaelmas</button>
+            <button type="button" role="radio" data-value="hilary">Hilary</button>
+            <button type="button" role="radio" data-value="trinity">Trinity</button>
+        </div>
     </div>
     <section id="section-pinned" hidden>
         <h2>Pinned <span class="count" id="count-pinned"></span></h2>
