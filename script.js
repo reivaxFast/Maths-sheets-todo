@@ -783,14 +783,33 @@ const pageNumber = document.getElementById('page-number');
 const pageCount = document.getElementById('page-count');
 const pagePrev = document.getElementById('page-prev');
 const pageNext = document.getElementById('page-next');
+const pageRange = document.getElementById('page-range');
+const pageRangeProblem = document.getElementById('page-range-problem');
 const MAX_PAGE = 99999;
+
+// "12-18, 23" (or with – or ;) -> "12–18, 23"; '' for nothing; null if it doesn't make sense, or
+// goes past `count` pages when that's known
+function tidyPageRanges(text, count = MAX_PAGE) {
+  const runs = [];
+  for (const part of text.replace(/[–—]/g, '-').split(/[,;]+/).map(p => p.replace(/\s+/g, '')).filter(Boolean)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) return null;
+    const [from, to] = [Number(m[1]), Number(m[2] || m[1])];
+    if (from < 1 || to < from || to > count) return null;
+    runs.push(from === to ? `${from}` : `${from}–${to}`);
+  }
+  return runs.join(', ');
+}
 let pagePick = null; // { task, file, loading, doc, count, want, shown, busy }
 
 async function pickNotesPage(task, course, file) {
   closeNotesPage();
   const pick = pagePick = { task, file, doc: null, count: 0 };
   document.getElementById('page-file').textContent = file.name;
-  pageNumber.value = task.notesPages?.[file.id] || 1;
+  const ranges = task.notesRanges?.[file.id] || '';
+  pageNumber.value = task.notesPages?.[file.id] || Number(ranges.match(/\d+/)?.[0]) || 1;
+  pageRange.value = ranges;
+  pageRangeProblem.hidden = true;
   pageNumber.removeAttribute('max');
   pageCount.textContent = '';
   pageCanvas.hidden = true;
@@ -872,16 +891,30 @@ async function showPagePreview() {
   }
 }
 
-function setNotesPage(page) {
+// Saves the page the notes open at and the pages the sheet covers ('' for none)
+function setNotesPage(page, ranges = pageRange.value) {
   const { task, file } = pagePick;
-  const pages = { ...task.notesPages };
-  if (page > 1) pages[file.id] = page;
-  else delete pages[file.id]; // Page 1 is where they open anyway
-  if (Object.keys(pages).length) task.notesPages = pages;
-  else delete task.notesPages;
+  const tidy = tidyPageRanges(ranges, pagePick.count || MAX_PAGE);
+  if (tidy === null) {
+    pageRangeProblem.textContent = `Write the pages as numbers and ranges${pagePick.count ? ` up to ${pagePick.count}` : ''}, e.g. 12–18, 23–25.`;
+    resizeSmoothly(() => (pageRangeProblem.hidden = false));
+    pageRange.focus();
+    return;
+  }
+  setNotesFields(task, file.id, page, tidy);
   closeNotesPage();
   save();
   render();
+}
+// Page 1 isn't kept, as that's where notes open anyway
+function setNotesFields(task, fileId, page, ranges) {
+  for (const [field, value] of [['notesPages', page > 1 ? page : null], ['notesRanges', ranges || null]]) {
+    const all = { ...task[field] };
+    if (value) all[fileId] = value;
+    else delete all[fileId];
+    if (Object.keys(all).length) task[field] = all;
+    else delete task[field];
+  }
 }
 function closeNotesPage() {
   pagePick?.loading?.destroy(); // Frees the notes, which can be large
@@ -900,6 +933,12 @@ pageNumber.addEventListener('change', () => {
 pageNumber.addEventListener('keydown', e => {
   if (e.key === 'Enter') setNotesPage(chosenPage());
 });
+pageRange.addEventListener('keydown', e => {
+  if (e.key === 'Enter') setNotesPage(chosenPage());
+});
+pageRange.addEventListener('input', () => {
+  if (!pageRangeProblem.hidden) resizeSmoothly(() => (pageRangeProblem.hidden = true));
+});
 for (const [button, step] of [[pagePrev, -1], [pageNext, 1]]) {
   button.addEventListener('click', () => {
     pageNumber.value = chosenPage() + step;
@@ -909,7 +948,7 @@ for (const [button, step] of [[pagePrev, -1], [pageNext, 1]]) {
   });
 }
 document.getElementById('page-save').addEventListener('click', () => setNotesPage(chosenPage()));
-document.getElementById('page-clear').addEventListener('click', () => setNotesPage(1));
+document.getElementById('page-clear').addEventListener('click', () => setNotesPage(1, ''));
 document.getElementById('page-close').addEventListener('click', closeNotesPage);
 pageModal.addEventListener('click', e => e.target === pageModal && closeNotesPage());
 document.addEventListener('keydown', e => {
@@ -1355,7 +1394,9 @@ function render() {
       view.title = `Course notes: ${file.name}`;
       // Numbered when a course has more than one set, so they can be told apart
       view.textContent = several ? `📚 Notes ${i + 1}` : '📚 Notes';
-      const page = task.notesPages?.[file.id];
+      const ranges = task.notesRanges?.[file.id] || '';
+      // Opens at the page picked, or else the first page the sheet covers
+      const page = task.notesPages?.[file.id] || Number(ranges.match(/\d+/)?.[0]) || undefined;
       view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'notes', page));
       addFileMenu(view, noteKey(taskCourse, file), file.name);
       pdf.append(view);
@@ -1363,11 +1404,17 @@ function render() {
       // told a page to open at (tested: Google's ignores one set in the file).
       if (window.files?.noOpenAtPage) return;
       const pick = document.createElement('button');
-      pick.className = 'pdf-attach notes-page' + (page ? ' set' : '');
-      pick.textContent = page ? `p. ${page}` : 'Page';
-      pick.title = page
-        ? `${view.textContent.slice(3)} open at page ${page}. Click to change it.`
-        : `Pick a page for ${view.textContent.slice(3)} to open at`;
+      pick.className = 'pdf-attach notes-page' + (page || ranges ? ' set' : '');
+      // e.g. "pp. 12–18, 23" (opening at 12), or "p. 14 · pp. 12–18" when it opens part way in
+      const covers = ranges && (/[,–]/.test(ranges) ? `pp. ${ranges}` : `p. ${ranges}`);
+      pick.textContent = covers
+        ? (page && page !== Number(ranges.match(/\d+/)[0]) ? `p. ${page} · ${covers}` : covers)
+        : page ? `p. ${page}` : 'Page';
+      const notesName = view.textContent.slice(3);
+      pick.title = page || ranges
+        ? [page && `${notesName} open at page ${page}.`, ranges && `This sheet covers pages ${ranges}.`, 'Click to change.']
+          .filter(Boolean).join(' ')
+        : `Pick a page for ${notesName} to open at, and the pages this sheet covers`;
       pick.addEventListener('click', () => pickNotesPage(task, taskCourse, file));
       pdf.append(pick);
     });
@@ -2056,6 +2103,63 @@ courseForm.addEventListener('submit', e => {
   }
 });
 
+// A course's tasks with problem sheets, in the order they're set: by sheet number, then due date
+function courseSheets(course) {
+  const number = t => (Number.isFinite(parseFloat(t.sheet)) ? parseFloat(t.sheet) : Infinity);
+  return tasks.filter(t => t.courseId === course.id && t.problemName)
+    .sort((a, b) => number(a) - number(b) || a.due.localeCompare(b.due) || (a.time || '').localeCompare(b.time || ''));
+}
+
+// Asks Claude Haiku where each of a course's problem sheets is in its notes, and saves the page
+// each opens at and the pages it covers, replacing those set before (Undo puts them back)
+async function findNotesPages(course, button) {
+  const claude = window.ClaudeTutor;
+  if (!claude) return;
+  if (!claude.connected()) {
+    claude.connect(() => findNotesPages(course, button));
+    return;
+  }
+  const sheets = courseSheets(course);
+  const notes = course.files || [];
+  button.disabled = true;
+  button.textContent = 'Finding pages…';
+  try {
+    const { results, cost } = await claude.findNotesPages(
+      notes.map(f => ({ id: f.id, key: noteKey(course, f), name: f.name })),
+      sheets.map(t => ({ id: t.id, key: PDF_KINDS.problem.key(t.id), name: t.problemName, title: taskTitle(t) })),
+      text => showMessage(text, false, null, 600),
+    );
+    const before = sheets.map(t => [t, t.notesPages, t.notesRanges]);
+    let found = 0;
+    for (const task of sheets) {
+      const mine = results.filter(r => r.sheet === String(task.id));
+      for (const f of notes) {
+        const r = mine.find(x => x.notes === String(f.id));
+        setNotesFields(task, f.id, r?.page, r?.ranges);
+      }
+      if (mine.length) found++;
+    }
+    save();
+    render();
+    showMessage(`Found notes pages for ${found} of ${sheets.length} sheet${sheets.length === 1 ? '' : 's'} (cost ${cost}).`, false, {
+      label: 'Undo',
+      fn: () => {
+        for (const [task, pages, ranges] of before) {
+          for (const [field, value] of [['notesPages', pages], ['notesRanges', ranges]]) {
+            if (value) task[field] = value;
+            else delete task[field];
+          }
+        }
+        save();
+        render();
+      },
+    }, 15);
+  } catch (e) {
+    showMessage(claude.explain(e), true);
+    render();
+  }
+}
+
 function renderCourses() {
   courseList.innerHTML = '';
   if (courses.length === 0) {
@@ -2150,6 +2254,21 @@ function renderCourses() {
       notesInput.click();
     });
     files.append(attach);
+    // Claude Haiku finds each problem sheet's pages in the notes
+    if (course.files?.length) {
+      const sheets = courseSheets(course);
+      const find = document.createElement('button');
+      find.type = 'button';
+      find.className = 'pdf-attach find-pages';
+      find.textContent = '✦ Find notes pages';
+      find.disabled = !sheets.length;
+      find.title = sheets.length
+        ? `Claude Haiku reads these notes and the ${sheets.length} problem sheet${sheets.length === 1 ? '' : 's'} on this course's tasks, ` +
+          'and sets the page each sheet\'s notes open at and the pages it covers. You can change them on each task (the Page button). Uses your Claude API key.'
+        : 'Add problem sheets to this course\'s tasks first, then Claude can find their pages in the notes';
+      find.addEventListener('click', () => findNotesPages(course, find));
+      files.append(find);
+    }
 
     const used = tasks.filter(t => t.courseId === course.id).length;
     const noteCount = course.files?.length || 0;
@@ -2499,6 +2618,13 @@ async function importText(text) {
       .filter(([, n]) => Number.isInteger(n) && n > 1 && n <= MAX_PAGE));
     return Object.keys(pages).length ? { notesPages: pages } : {};
   };
+  // The pages a sheet covers in each set of notes: { notesRanges: { [note file id]: "12–18" } }
+  const notesRangesFrom = saved => {
+    const ranges = Object.fromEntries(Object.entries(saved && typeof saved === 'object' ? saved : {})
+      .map(([id, r]) => [id, typeof r === 'string' && r.length <= 200 ? tidyPageRanges(r) : null])
+      .filter(([, r]) => r));
+    return Object.keys(ranges).length ? { notesRanges: ranges } : {};
+  };
   const validStatuses = STATUSES.map(s => s.id);
   let added = 0;
   for (const t of incomingTasks) {
@@ -2522,6 +2648,7 @@ async function importText(text) {
       status: validStatuses.includes(t.status) ? t.status : null,
       courseId: courseIds.has(t.courseId) ? t.courseId : null,
       ...notesPagesFrom(t.notesPages),
+      ...notesRangesFrom(t.notesRanges),
     };
     await importTaskPdfs(task);
     tasks.push(task);

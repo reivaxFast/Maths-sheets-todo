@@ -628,7 +628,7 @@
   }
 
   // Header button
-  const headerBtn = button('✦ Claude', null, () => openConnect(), 'Connect Claude to ask questions about worksheets');
+  const headerBtn = button('✦ Claude', null, () => openConnect(), 'Connect Claude to ask questions about worksheets and find their pages in the notes');
   headerBtn.id = 'claude-btn';
   document.querySelector('header .actions').prepend(headerBtn);
   function updateHeader() {
@@ -916,8 +916,124 @@
     if (e.key === 'Escape' && chatModal) closeChat();
   });
 
+  // Finding each worksheet in the notes (Courses: "Find notes pages")
+  //
+  // Claude Haiku reads all of a course's notes (as text, page by page) and all its worksheets
+  // in one request, so it can split the notes between the worksheets: each gets the pages it's
+  // set on, not those an earlier worksheet already covers. Worksheets without text (scans) are
+  // sent as PDFs. The answer comes back as JSON (structured outputs).
+
+  const FIND_MODEL = 'claude-haiku-5-5';
+  const FIND_SYSTEM = `You match a university course's worksheets (problem sheets) to its lecture notes.
+
+You get each set of notes as text, page by page: <page n="…">, numbered from 1 as the PDF counts its pages (printed page numbers in the notes may differ, so ignore them). Then you get each worksheet, in the order the course sets them.
+
+For every worksheet, and every set of notes that teaches some of its material, give:
+- ranges: the pages that teach what this worksheet is set on, written like "12-18, 23-25". Only the material the worksheet itself covers. If a question relies on something that another worksheet in the list is set on, leave those pages out: they belong to that worksheet. Include definitions, results and worked examples the questions use.
+- openPage: the page the notes should open at for this worksheet, where its material starts (usually the first page of the ranges).
+
+Worksheets usually follow the notes in order, with each one picking up roughly where the previous one stopped, so use that to settle pages on a border. Leave out a set of notes that teaches none of a worksheet's material. Include every worksheet, with an empty list if no notes cover it.`;
+  const FIND_SCHEMA = {
+    type: 'object',
+    properties: {
+      worksheets: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            worksheet: { type: 'string', description: 'The id of the worksheet' },
+            notes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  notes: { type: 'string', description: 'The id of the notes' },
+                  ranges: { type: 'string', description: 'e.g. "12-18, 23-25"' },
+                  openPage: { type: 'integer' },
+                },
+                required: ['notes', 'ranges', 'openPage'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['worksheet', 'notes'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['worksheets'],
+    additionalProperties: false,
+  };
+  const xml = s => String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]);
+
+  // notes: [{ id, key, name }], sheets: [{ id, key, name, title }], in the course's order.
+  // Returns { results: [{ sheet, notes, page, ranges }], cost } with pages checked against the PDFs.
+  async function findNotesPages(notes, sheets, onStatus) {
+    await loadLibs();
+    const content = [];
+    const counts = new Map();
+    let readable = false;
+    for (const n of notes) {
+      const pages = await pageTexts(n, onStatus);
+      counts.set(String(n.id), pages.length);
+      readable ||= pages.some(t => t.length >= 20);
+      content.push({
+        type: 'text',
+        text: `<notes id="${n.id}" name="${xml(n.name)}" pages="${pages.length}">\n` +
+          pages.map((t, i) => `<page n="${i + 1}">${xml(t)}</page>`).join('\n') + '\n</notes>',
+      });
+    }
+    if (!readable) {
+      throw new UserError("Claude can't read the text of these notes (they may be scanned pages), so it can't find the pages.");
+    }
+    for (const s of sheets) {
+      const text = (await pageTexts(s, onStatus)).join('\n').trim();
+      const head = `<worksheet id="${s.id}" title="${xml(s.title)}">`;
+      if (text.length >= 40) {
+        content.push({ type: 'text', text: `${head}\n${xml(text)}\n</worksheet>` });
+      } else {
+        // Probably scanned: Claude reads the PDF itself
+        content.push({ type: 'text', text: `${head} is the PDF that follows.</worksheet>` });
+        content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await pdfData(await pdfBlob(s)) } });
+      }
+    }
+    content.push({ type: 'text', text: 'Give the notes pages for each worksheet.' });
+
+    onStatus(`Claude Haiku is matching ${sheets.length} worksheet${sheets.length === 1 ? '' : 's'} to the notes…`);
+    const final = await client().messages.stream({
+      model: FIND_MODEL,
+      max_tokens: 16000,
+      system: FIND_SYSTEM,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: FIND_SCHEMA } },
+      messages: [{ role: 'user', content }],
+    }).finalMessage();
+    if (final.stop_reason === 'refusal') throw new UserError('Claude declined to do this for these notes.');
+    if (final.stop_reason === 'max_tokens') throw new UserError('Claude ran out of room for its answer. Try again.');
+    const answer = JSON.parse(final.content.filter(b => b.type === 'text').map(b => b.text).join(''));
+
+    // Only pages that exist, tidied to "12–18, 23–25"; the page to open at is within them
+    const results = [];
+    const sheetIds = new Set(sheets.map(s => String(s.id)));
+    for (const w of answer.worksheets || []) {
+      if (!sheetIds.has(String(w.worksheet))) continue;
+      for (const r of w.notes || []) {
+        const count = counts.get(String(r.notes));
+        const pages = count && parsePages(String(r.ranges).replace(/[–—]/g, '-').replace(/\s*-\s*/g, '-'), count);
+        if (!pages) continue;
+        const page = Number.isInteger(r.openPage) && r.openPage >= 1 && r.openPage <= count ? r.openPage : pages[0];
+        results.push({ sheet: String(w.worksheet), notes: String(r.notes), page, ranges: describePages(pages) });
+      }
+    }
+    return { results, cost: dollars(costOf(final.usage, FIND_MODEL)) };
+  }
+
   // Called by script.js for each task with a worksheet
   window.ClaudeTutor = {
+    connected: () => !!apiKey(),
+    connect: then => openConnect(then),
+    findNotesPages,
+    explain,
     taskButton(task) {
       return button('💬 Ask Claude', 'pdf-attach ask-claude', () => openChat(task),
         'Ask Claude about this worksheet, using the course\'s lecture notes');
