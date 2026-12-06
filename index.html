@@ -27,12 +27,20 @@
         <button id="menu-btn" type="button" aria-label="Menu" aria-controls="side-menu" aria-expanded="false" title="Menu">
             <span></span><span></span><span></span>
         </button>
-        <h1>Worksheets</h1>
+        <h1>Worksheets</h1><button id="term-badge" class="term-badge" type="button" title="The term shown. Change it in the menu"></button>
         <div id="menu-backdrop"></div>
         <nav id="side-menu" aria-label="Menu">
             <div class="menu-head">
                 <span class="menu-title">Worksheets</span>
                 <button id="menu-close" type="button" aria-label="Close menu" title="Close menu">×</button>
+            </div>
+            <div class="term-switch">
+                <span id="term-label" class="term-label">Term</span>
+                <div id="term-choices" class="segmented" role="radiogroup" aria-labelledby="term-label">
+                    <button type="button" role="radio" data-value="michaelmas">Michaelmas</button>
+                    <button type="button" role="radio" data-value="hilary">Hilary</button>
+                    <button type="button" role="radio" data-value="trinity">Trinity</button>
+                </div>
             </div>
             <div class="actions">
                 <button id="update-btn" type="button" hidden>Update</button>
@@ -82,19 +90,27 @@
     <div id="courses-modal" class="modal" hidden>
         <div class="modal-box">
             <div class="modal-head">
-                <h2>Courses</h2>
+                <h2>Courses <span id="courses-term" class="term-tag"></span></h2>
                 <button id="courses-close" type="button">Close</button>
             </div>
             <ul id="course-list"></ul>
-            <form id="course-form">
-                <input id="course-name" type="text" placeholder="Course name" required>
-                <input id="course-tutor" type="text" placeholder="Tutor name" required>
-                <input id="course-email" type="email" placeholder="Tutor email" required>
-                <button type="submit">Add course</button>
-                <textarea id="course-notes" rows="2" placeholder="Submission notes, e.g. upload to Moodle, print and hand in…"></textarea>
-                <input id="course-format" class="course-format" type="text" placeholder="Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)">
-                <div id="course-format-preview" class="format-preview"></div>
-            </form>
+            <details id="new-course" class="course-card new-course">
+                <summary class="course-summary">
+                    <span class="course-heading"><span class="course-title">+ Add a course</span><span id="new-course-term" class="course-meta"></span></span>
+                    <span class="chevron" aria-hidden="true"></span>
+                </summary>
+                <form id="course-form" class="course-body">
+                    <div class="course-fields">
+                        <label class="field"><span>Name</span><input id="course-name" type="text" placeholder="e.g. Introductory Calculus" required></label>
+                        <label class="field"><span>Tutor</span><input id="course-tutor" type="text" placeholder="Tutor's name" required></label>
+                        <label class="field"><span>Tutor email</span><input id="course-email" type="email" placeholder="tutor@example.ac.uk" required></label>
+                    </div>
+                    <label class="field"><span>Submission notes</span><textarea id="course-notes" rows="2" placeholder="Optional, e.g. upload to Moodle, print and hand in…"></textarea></label>
+                    <label class="field"><span>Submission file name</span><input id="course-format" class="course-format" type="text" placeholder="Optional, e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)"></label>
+                    <div id="course-format-preview" class="format-preview"></div>
+                    <div class="course-actions"><button type="submit" class="primary">Add course</button></div>
+                </form>
+            </details>
         </div>
     </div>
     <div id="export-modal" class="modal" hidden>

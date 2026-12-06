@@ -30,12 +30,23 @@ const SETTINGS_STORAGE = 'settings';
 // 'device' (dark when the device is in dark mode) or 'custom' (sheetBg and sheetText)
 // reminder, how long before a deadline to notify: 'custom' uses reminderAmount and reminderUnit
 // claude: whether the Ask Claude buttons are shown
+// term: the term whose courses and sheets are shown (see courseTerm)
 const SETTING_CHOICES = {
   theme: ['device', 'light', 'dark', 'classic'],
   sheets: ['light', 'dark', 'device', 'custom'],
   reminder: ['off', '1h', '3h', '1d', 'custom'],
   claude: ['show', 'hide'],
+  term: ['michaelmas', 'hilary', 'trinity'],
 };
+const TERM_NAMES = { michaelmas: 'Michaelmas', hilary: 'Hilary', trinity: 'Trinity' };
+const isTerm = term => SETTING_CHOICES.term.includes(term);
+// Each course belongs to a term (courses from before terms are in Michaelmas), and its tasks go
+// with it. A task left with no course keeps the term its course was in.
+const courseTerm = course => (isTerm(course?.term) ? course.term : 'michaelmas');
+const taskTerm = task => courseTerm(courses.find(c => c.id === task.courseId) || task);
+const inTerm = task => taskTerm(task) === settings.term;
+const termCourses = () => courses.filter(c => courseTerm(c) === settings.term)
+  .sort((a, b) => a.name.localeCompare(b.name));
 // The files that can be recoloured: lecture notes, and each of PDF_KINDS
 const DARK_FILES = ['notes', 'problem', 'work', 'marked'];
 const REMINDER_UNITS = { minutes: 60e3, hours: 3600e3, days: 86400e3 };
@@ -171,8 +182,12 @@ function useSettings(remote) {
   storeSettings();
   applyTheme();
   applyClaude();
+  if (settings.term !== before.term) {
+    selected.clear();
+    showTerm(true);
+  }
   // The name is part of submissions' file names
-  if (NAME_SETTINGS.some(name => settings[name] !== before[name])) render();
+  if (settings.term !== before.term || NAME_SETTINGS.some(name => settings[name] !== before[name])) render();
   else updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
@@ -258,6 +273,35 @@ darkFiles.addEventListener('change', () => {
   settings.darkFiles = [...darkFiles.querySelectorAll('input:checked')].map(box => box.value);
   saveSettings();
 });
+
+// Term, in the side menu: only that term's courses and sheets are shown. Kept with the settings.
+const termChoices = document.getElementById('term-choices');
+const termBadge = document.getElementById('term-badge');
+termChoices.prepend(Object.assign(document.createElement('span'), { className: 'segmented-pill', hidden: true }));
+for (const b of termChoices.querySelectorAll('button')) b.dataset.label = b.textContent;
+new ResizeObserver(() => movePill(termChoices, false)).observe(termChoices);
+function showTerm(slide) {
+  for (const b of termChoices.querySelectorAll('button')) {
+    b.setAttribute('aria-checked', String(b.dataset.value === settings.term));
+  }
+  movePill(termChoices, slide);
+  termBadge.textContent = `${TERM_NAMES[settings.term]} term`;
+  document.getElementById('courses-term').textContent = `· ${TERM_NAMES[settings.term]}`;
+  document.getElementById('new-course-term').textContent = `to ${TERM_NAMES[settings.term]} term`;
+}
+showTerm(false);
+termChoices.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.value === settings.term) return;
+  settings.term = b.dataset.value;
+  saveSettings();
+  // Ticked sheets from the old term are out of sight, so they shouldn't stay ticked
+  selected.clear();
+  showTerm(true);
+  render();
+  setTimeout(() => setMenu(false), 250); // Once the highlight has slid across
+});
+termBadge.addEventListener('click', () => setMenu(true));
 // Background and text colours for recoloured PDFs. Colours that would make text hard to
 // read, or graphs in the notes blend in, are shown in the preview but not saved.
 const sheetBgInput = document.getElementById('sheet-bg');
@@ -1290,7 +1334,7 @@ function courseOptions(select, selectedId, withNew) {
   select.innerHTML = '';
   // In the add form the empty option is a prompt, and the form requires a real course
   select.append(new Option(withNew ? 'Choose course…' : 'No course', ''));
-  for (const c of [...courses].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const c of termCourses()) {
     select.append(new Option(c.name, c.id));
   }
   if (withNew) select.append(new Option('+ New course…', NEW_COURSE));
@@ -1307,15 +1351,15 @@ function render() {
   // The course filter's options; a filtered course that's since been deleted shows all
   courseFilter.innerHTML = '';
   courseFilter.append(new Option('All courses', ''));
-  for (const c of [...courses].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const c of termCourses()) {
     courseFilter.append(new Option(c.name, c.id));
   }
-  if (!courses.some(c => c.id === filterCourse)) filterCourse = '';
+  if (!termCourses().some(c => c.id === filterCourse)) filterCourse = '';
   courseFilter.value = filterCourse;
 
   const sorted = [...tasks].sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
   for (const task of sorted) {
-    if (filterCourse && task.courseId !== filterCourse) continue;
+    if (!inTerm(task) || (filterCourse && task.courseId !== filterCourse)) continue;
     const section = sectionOf(task);
     counts[section]++;
 
@@ -1450,7 +1494,7 @@ function render() {
     if (counts[section] === 0) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = filterCourse ? 'Nothing here for this course.' : 'Nothing here.';
+      li.textContent = filterCourse ? 'Nothing here for this course.' : `Nothing here for ${TERM_NAMES[settings.term]} term.`;
       document.getElementById('list-' + section).append(li);
     }
   }
@@ -1493,7 +1537,7 @@ function comingReminders() {
   const lead = reminderLead();
   if (!lead) return [];
   const now = Date.now();
-  return tasks.filter(t => t.status !== 'submitted').map(task => {
+  return tasks.filter(t => t.status !== 'submitted' && inTerm(t)).map(task => {
     const due = new Date(`${task.due}T${task.time || '23:59'}`).getTime();
     return { task, due, at: due - lead, key: `${task.id}|${due - lead}` };
   }).filter(({ task, due, at }) => {
@@ -2049,11 +2093,13 @@ const courseForm = document.getElementById('course-form');
 // Set when the modal was opened from "+ New course…", so the new course gets selected
 let pickNewCourse = false;
 
+const newCourse = document.getElementById('new-course');
 function openCourses(fromPicker) {
   renderCourses(); // The default email shown may have changed in Settings
   pickNewCourse = fromPicker;
   coursesModal.hidden = false;
-  if (fromPicker || courses.length === 0) document.getElementById('course-name').focus();
+  newCourse.open = fromPicker || termCourses().length === 0;
+  if (newCourse.open) document.getElementById('course-name').focus();
 }
 
 function closeCourses() {
@@ -2089,10 +2135,13 @@ courseForm.addEventListener('submit', e => {
     email: document.getElementById('course-email').value.trim(),
     notes: document.getElementById('course-notes').value.trim(),
     fileFormat: document.getElementById('course-format').value.trim(),
+    term: settings.term,
   };
   courses.push(course);
   save();
   courseForm.reset();
+  newCourse.open = false;
+  openCourseCards.add(course.id); // Shown open, to add its notes
   render();
   if (pickNewCourse) {
     courseSelect.value = course.id;
@@ -2160,28 +2209,80 @@ async function findNotesPages(course, button) {
   }
 }
 
+// The course cards that are open, kept through redrawing (by course id, and id + ':email')
+const openCourseCards = new Set();
+
+// A labelled field in a course card
+function courseField(label, control, extra) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const name = document.createElement('span');
+  name.textContent = label;
+  field.append(name, control);
+  if (extra) field.append(extra);
+  return field;
+}
+
 function renderCourses() {
+  // Redrawing replaces the fields, so the one being typed in is focused again afterwards
+  const focused = courseList.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
   courseList.innerHTML = '';
-  if (courses.length === 0) {
+  const shown = termCourses();
+  if (shown.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'No courses yet. Add one below.';
+    const elsewhere = courses.length;
+    li.textContent = `No ${TERM_NAMES[settings.term]} term courses yet. Add one below` +
+      (elsewhere ? ', or switch term in the menu to see the others.' : '.');
     courseList.append(li);
-    return;
   }
-  for (const course of [...courses].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const course of shown) {
     const li = document.createElement('li');
-    li.className = 'course-row';
-    for (const [field, type, placeholder] of [
-      ['name', 'text', 'Course name'],
-      ['tutor', 'text', 'Tutor name'],
+    const card = document.createElement('details');
+    card.className = 'course-card';
+    card.open = openCourseCards.has(course.id);
+    card.addEventListener('toggle', () => {
+      if (card.open) openCourseCards.add(course.id);
+      else openCourseCards.delete(course.id);
+    });
+    li.append(card);
+
+    const used = tasks.filter(t => t.courseId === course.id).length;
+    const noteCount = course.files?.length || 0;
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const summary = document.createElement('summary');
+    summary.className = 'course-summary';
+    const heading = document.createElement('span');
+    heading.className = 'course-heading';
+    const title = document.createElement('span');
+    title.className = 'course-title';
+    title.textContent = course.name;
+    const meta = document.createElement('span');
+    meta.className = 'course-meta';
+    meta.textContent = [course.tutor, plural(used, 'sheet'), noteCount && plural(noteCount, 'notes file')]
+      .filter(Boolean).join(' · ');
+    heading.append(title, meta);
+    const chevron = document.createElement('span');
+    chevron.className = 'chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    summary.append(heading, chevron);
+
+    const cardBody = document.createElement('div');
+    cardBody.className = 'course-body';
+    card.append(summary, cardBody);
+
+    const fields = document.createElement('div');
+    fields.className = 'course-fields';
+    for (const [field, type, label] of [
+      ['name', 'text', 'Name'],
+      ['tutor', 'text', 'Tutor'],
       ['email', 'email', 'Tutor email'],
     ]) {
       const input = document.createElement('input');
       input.type = type;
-      input.placeholder = placeholder;
       input.value = course[field];
       input.required = true;
+      input.dataset.focus = `${course.id}:${field}`;
       input.addEventListener('change', () => {
         if (!input.value.trim() || !input.checkValidity()) {
           input.value = course[field];
@@ -2191,13 +2292,37 @@ function renderCourses() {
         save();
         render();
       });
-      li.append(input);
+      fields.append(courseField(label, input));
     }
+
+    // Moving a course to another term takes its sheets with it
+    const term = document.createElement('select');
+    term.dataset.focus = `${course.id}:term`;
+    for (const t of SETTING_CHOICES.term) term.append(new Option(TERM_NAMES[t], t));
+    term.value = courseTerm(course);
+    term.addEventListener('change', () => {
+      const before = course.term;
+      course.term = term.value;
+      save();
+      render();
+      showMessage(`Moved ${course.name} and its ${plural(used, 'sheet')} to ${TERM_NAMES[course.term]} term.`, false, {
+        label: 'Undo',
+        fn: () => {
+          if (before) course.term = before;
+          else delete course.term;
+          save();
+          render();
+        },
+      }, 10);
+    });
+    fields.append(courseField('Term', term));
+
     const notes = document.createElement('textarea');
     notes.className = 'course-notes';
     notes.rows = 2;
-    notes.placeholder = 'Submission notes (optional)';
+    notes.placeholder = 'Optional, e.g. upload to Moodle, print and hand in…';
     notes.value = course.notes || '';
+    notes.dataset.focus = `${course.id}:notes`;
     notes.addEventListener('change', () => {
       course.notes = notes.value.trim();
       save();
@@ -2207,9 +2332,10 @@ function renderCourses() {
     const format = document.createElement('input');
     format.type = 'text';
     format.className = 'course-format';
-    format.placeholder = 'Submission file name (optional), e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf';
+    format.placeholder = 'Optional, e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf';
     format.title = '{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)';
     format.value = course.fileFormat || '';
+    format.dataset.focus = `${course.id}:format`;
     const preview = document.createElement('div');
     preview.className = 'format-preview';
     const showPreview = () => (preview.textContent = formatPreview(format.value));
@@ -2270,29 +2396,21 @@ function renderCourses() {
       files.append(find);
     }
 
-    const used = tasks.filter(t => t.courseId === course.id).length;
-    const noteCount = course.files?.length || 0;
-    const del = document.createElement('button');
-    del.className = 'delete';
-    del.type = 'button';
-    del.title = used ? `Delete course (${used} task${used === 1 ? '' : 's'} will have no course)` : 'Delete course';
-    del.textContent = '×';
-    del.addEventListener('click', () => {
-      const losing = [
-        used && `${used} task${used === 1 ? '' : 's'} will be left with no course`,
-        noteCount && `its ${noteCount} course notes PDF${noteCount === 1 ? '' : 's'} will be deleted`,
-      ].filter(Boolean);
-      if (losing.length && !confirm(`Delete "${course.name}"? ${losing.join(', and ')}.`)) return;
-      for (const key of coursePdfs(course).keys()) deletePdf(key);
-      courses = courses.filter(c => c.id !== course.id);
-      for (const t of tasks) if (t.courseId === course.id) t.courseId = null;
-      save();
-      render();
-    });
+    const filesField = document.createElement('div');
+    filesField.className = 'field';
+    const filesLabel = document.createElement('span');
+    filesLabel.textContent = 'Lecture notes';
+    filesField.append(filesLabel, files);
+
     const email = document.createElement('details');
     email.className = 'course-email';
-    const summary = document.createElement('summary');
-    summary.textContent = course.emailSubject || course.emailBody ? 'Email (customised)' : 'Email';
+    email.open = openCourseCards.has(course.id + ':email');
+    email.addEventListener('toggle', () => {
+      if (email.open) openCourseCards.add(course.id + ':email');
+      else openCourseCards.delete(course.id + ':email');
+    });
+    const emailSummary = document.createElement('summary');
+    emailSummary.textContent = course.emailSubject || course.emailBody ? 'Email (customised)' : 'Email';
     const subject = document.createElement('input');
     subject.type = 'text';
     subject.placeholder = defaultEmailSubject();
@@ -2320,17 +2438,45 @@ function renderCourses() {
         course.emailSubject = subject.value.trim();
         course.emailBody = body.value.trim();
         save();
-        summary.textContent = course.emailSubject || course.emailBody ? 'Email (customised)' : 'Email';
+        emailSummary.textContent = course.emailSubject || course.emailBody ? 'Email (customised)' : 'Email';
       });
     }
     const exampleLabel = document.createElement('div');
     exampleLabel.className = 'email-help';
     exampleLabel.textContent = 'Example for sheets 3 and 4:';
-    email.append(summary, subject, body, help, exampleLabel, example);
+    email.append(emailSummary, subject, body, help, exampleLabel, example);
 
-    li.append(del, notes, format, preview, email, files);
+    const del = document.createElement('button');
+    del.className = 'delete-course';
+    del.type = 'button';
+    del.textContent = 'Delete course';
+    del.title = used ? `Delete course (${plural(used, 'task')} will have no course)` : 'Delete course';
+    del.addEventListener('click', () => {
+      const losing = [
+        used && `${plural(used, 'task')} will be left with no course`,
+        noteCount && `its ${noteCount} course notes PDF${noteCount === 1 ? '' : 's'} will be deleted`,
+      ].filter(Boolean);
+      if (losing.length && !confirm(`Delete "${course.name}"? ${losing.join(', and ')}.`)) return;
+      for (const key of coursePdfs(course).keys()) deletePdf(key);
+      courses = courses.filter(c => c.id !== course.id);
+      for (const t of tasks) {
+        if (t.courseId !== course.id) continue;
+        t.courseId = null;
+        t.term = courseTerm(course); // Still shown in the term it was in
+      }
+      openCourseCards.delete(course.id);
+      save();
+      render();
+    });
+    const actions = document.createElement('div');
+    actions.className = 'course-actions';
+    actions.append(del);
+
+    cardBody.append(fields, courseField('Submission notes', notes), courseField('Submission file name', format, preview),
+      filesField, email, actions);
     courseList.append(li);
   }
+  if (focused) courseList.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
 }
 
 // Shows what a format gives for sheet 3, so mistakes are easy to spot while typing
@@ -2571,6 +2717,7 @@ async function importText(text) {
       ...(typeof c.emailBody === 'string' && c.emailBody && { emailBody: c.emailBody }),
       ...(isDate(c.lastDue) && { lastDue: c.lastDue }),
       ...(isTime(c.lastTime) && { lastTime: c.lastTime }),
+      ...(isTerm(c.term) && { term: c.term }),
     });
     courseIds.add(c.id);
     addedCourses++;
@@ -2647,6 +2794,7 @@ async function importText(text) {
       ...(isTime(t.time) && { time: t.time }),
       status: validStatuses.includes(t.status) ? t.status : null,
       courseId: courseIds.has(t.courseId) ? t.courseId : null,
+      ...(isTerm(t.term) && { term: t.term }),
       ...notesPagesFrom(t.notesPages),
       ...notesRangesFrom(t.notesRanges),
     };

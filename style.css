@@ -216,6 +216,23 @@ body.menu-open #menu-backdrop { opacity: 1; visibility: visible; }
     justify-content: space-between;
 }
 .menu-title { font-size: 1.2rem; font-weight: 700; }
+/* Term, in the side menu */
+.term-switch { display: flex; flex-direction: column; gap: 0.4rem; }
+.term-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+#term-choices { display: flex; flex-wrap: nowrap; }
+#term-choices button { flex: 1; padding: 0.45rem 0.3rem; }
+/* The term shown, beside the title (opens the menu to change it) */
+.term-badge {
+    padding: 0.2rem 0.65rem;
+    font-size: 0.85rem;
+    background: var(--surface);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.term-badge:hover { color: var(--strong); border-color: var(--accent); }
+.term-tag { font-weight: 400; color: var(--muted); }
 #menu-close {
     width: 2.2rem;
     height: 2.2rem;
@@ -536,81 +553,106 @@ h2 {
 #course-list {
     list-style: none;
     padding: 0;
-    margin: 0 0 1rem;
+    margin: 0 0 0.75rem;
 }
-.course-row, #course-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-}
-.course-row {
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--surface);
-}
-.course-row textarea, #course-form textarea {
-    flex: 1 1 100%;
-    padding: 0.45rem;
-    font: inherit;
-    font-size: 0.9rem;
-    background: var(--surface);
-    color: var(--text);
+#course-list .empty { padding: 0 0 0.75rem; }
+/* Each course is a card that opens to show its settings */
+.course-card {
+    margin-bottom: 0.6rem;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    resize: vertical;
+    border-radius: 8px;
+    transition: border-color 0.2s;
 }
-.course-row textarea:not(:focus) {
-    background: transparent;
-    border-color: var(--soft);
-    color: var(--text-2);
+.course-card[open] { border-color: var(--accent-ring); }
+.course-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.85rem;
+    cursor: pointer;
+    list-style: none;
+    border-radius: 8px;
 }
-
-.course-files {
-    flex: 1 1 100%;
-    margin-top: 0;
+.course-summary::-webkit-details-marker { display: none; }
+.course-summary:hover { background: var(--surface); }
+.course-card[open] > .course-summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.course-heading { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.course-title { font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
+.course-meta { font-size: 0.85rem; color: var(--muted); }
+.course-meta:empty { display: none; }
+.new-course .course-title { color: var(--link); }
+/* A down arrow that turns up when open */
+.chevron {
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin: 0 0.2rem 0.25rem;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg);
+    transition: transform 0.2s ease, margin 0.2s ease;
 }
-
-.course-row input, #course-form input {
-    flex: 1;
+.course-card[open] .chevron { transform: rotate(225deg); margin: 0.25rem 0.2rem 0; }
+.course-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.25rem 0.85rem 0.85rem;
+}
+.course-card[open] > .course-body { animation: fade-in 0.18s ease; }
+.course-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.75rem;
+}
+.field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.field > span:first-child { font-size: 0.8rem; font-weight: 600; color: var(--text-2); }
+.course-body input, .course-body select, .course-body textarea {
+    box-sizing: border-box;
+    width: 100%;
     min-width: 0;
-    padding: 0.45rem;
+    padding: 0.45rem 0.55rem;
+    font: inherit;
     font-size: 0.95rem;
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
 }
-.course-row input:not(:focus) {
-    background: transparent;
-    border-color: transparent;
+.course-body textarea { resize: vertical; }
+.course-body input:focus, .course-body select:focus, .course-body textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-ring);
 }
-.course-row .course-format, #course-form .course-format {
-    flex: 1 1 100%;
+.course-body .course-format {
     font-family: Consolas, monospace;
     font-size: 0.85rem;
 }
-.course-row .course-format:not(:focus) {
-    border-color: var(--soft);
-}
 .format-preview {
-    flex: 1 1 100%;
-    margin-top: -0.25rem;
     font-size: 0.8rem;
     color: var(--muted);
 }
 .format-preview:empty { display: none; }
-#course-form {
-    padding-top: 1rem;
-    border-top: 1px solid var(--soft);
+.course-files { margin-top: 0; }
+.course-actions { display: flex; justify-content: flex-end; }
+.course-actions button {
+    padding: 0.45rem 1rem;
+    font-size: 0.9rem;
+    border-radius: 6px;
 }
-#course-form button {
-    font-size: 0.95rem;
+.course-actions .primary {
     background: var(--accent);
     color: var(--on-accent);
     border: none;
-    border-radius: 6px;
-    white-space: nowrap;
 }
+.course-actions .primary:hover { background: var(--accent-hover); }
+.delete-course {
+    background: transparent;
+    color: var(--danger-text);
+    border: 1px solid var(--danger-border);
+}
+.delete-course:hover { background: var(--danger-bg); color: var(--danger); }
 
 .pdf {
     display: flex;
@@ -749,9 +791,6 @@ h2 {
         max-height: calc(100% - 2rem);
         padding: 1rem;
     }
-    .course-row input, #course-form input { flex: 1 1 100%; }
-    .course-row .delete { margin-left: auto; }
-    #course-form button { flex: 1 1 100%; padding: 0.6rem; }
 }
 
 /* Selecting tasks */
@@ -850,7 +889,6 @@ body.has-selection #message {
 
 /* Email template in Courses */
 .course-email {
-    flex: 1 1 100%;
     font-size: 0.9rem;
 }
 .course-email summary {
