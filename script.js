@@ -707,9 +707,33 @@ notesInput.addEventListener('change', async () => {
     }
     notesCourse.files.push(entry);
   }
+  carryOverNotesPages(notesCourse);
   save();
   render();
 });
+
+// Each sheet's pages are kept by notes file. When a course's notes are swapped for a new copy (the
+// old file removed, a new one added), the pages found for the old one go to the new one, as long
+// as there's just one of each and the new one has no pages of its own yet. Returns true if any moved.
+function carryOverNotesPages(course) {
+  const files = course.files || [];
+  const current = new Set(files.map(f => String(f.id)));
+  const own = tasks.filter(t => t.courseId === course.id);
+  const keys = t => [...Object.keys(t.notesPages || {}), ...Object.keys(t.notesRanges || {})];
+  const removed = new Set(own.flatMap(keys).filter(id => !current.has(id)));
+  const fresh = files.filter(f => !own.some(t => keys(t).includes(String(f.id))));
+  if (removed.size !== 1 || fresh.length !== 1) return false;
+  const [from] = removed;
+  const to = fresh[0].id;
+  for (const task of own) {
+    for (const field of ['notesPages', 'notesRanges']) {
+      if (!task[field]?.[from]) continue;
+      task[field] = { ...task[field], [to]: task[field][from] };
+      delete task[field][from];
+    }
+  }
+  return true;
+}
 
 // Shows an HTML or Python submission in the app. HTML is shown as a page in a sandboxed frame
 // (its own origin, so its scripts can't reach the app's storage), with a button for the code.
@@ -937,7 +961,12 @@ async function showPagePreview() {
 
 // Saves the page the notes open at and the pages the sheet covers ('' for none)
 function setNotesPage(page, ranges = pageRange.value) {
-  const { task, file } = pagePick;
+  const { file } = pagePick;
+  const task = tasks.find(t => t.id === pagePick.task.id);
+  if (!task) {
+    closeNotesPage(); // Deleted meanwhile, e.g. on another device
+    return;
+  }
   const tidy = tidyPageRanges(ranges, pagePick.count || MAX_PAGE);
   if (tidy === null) {
     pageRangeProblem.textContent = `Write the pages as numbers and ranges${pagePick.count ? ` up to ${pagePick.count}` : ''}, e.g. 12–18, 23–25.`;
@@ -2178,22 +2207,34 @@ async function findNotesPages(course, button) {
       sheets.map(t => ({ id: t.id, key: PDF_KINDS.problem.key(t.id), name: t.problemName, title: taskTitle(t) })),
       text => showMessage(text, false, null, 600),
     );
-    const before = sheets.map(t => [t, t.notesPages, t.notesRanges]);
-    let found = 0;
-    for (const task of sheets) {
+    // That can take a minute, and meanwhile sync may have replaced the tasks and course with
+    // newer copies (or removed them), so the answer goes on the ones there now
+    const liveCourse = courses.find(c => c.id === course.id);
+    const liveNotes = (liveCourse?.files || []).filter(f => notes.some(n => n.id === f.id));
+    const liveSheets = sheets.map(s => tasks.find(t => t.id === s.id)).filter(Boolean);
+    const found = liveSheets.filter(t => results.some(r => r.sheet === String(t.id))).length;
+    if (!found) {
+      // Nothing to go on, so the pages already there are kept
+      showMessage(`Claude couldn't find these sheets in the notes, so nothing was changed (cost ${cost}).`, true, null, 10);
+      render();
+      return;
+    }
+    const before = liveSheets.map(t => [t.id, t.notesPages, t.notesRanges]);
+    for (const task of liveSheets) {
       const mine = results.filter(r => r.sheet === String(task.id));
-      for (const f of notes) {
+      for (const f of liveNotes) {
         const r = mine.find(x => x.notes === String(f.id));
         setNotesFields(task, f.id, r?.page, r?.ranges);
       }
-      if (mine.length) found++;
     }
     save();
     render();
-    showMessage(`Found notes pages for ${found} of ${sheets.length} sheet${sheets.length === 1 ? '' : 's'} (cost ${cost}).`, false, {
+    showMessage(`Found notes pages for ${found} of ${liveSheets.length} sheet${liveSheets.length === 1 ? '' : 's'} (cost ${cost}).`, false, {
       label: 'Undo',
       fn: () => {
-        for (const [task, pages, ranges] of before) {
+        for (const [id, pages, ranges] of before) {
+          const task = tasks.find(t => t.id === id);
+          if (!task) continue;
           for (const [field, value] of [['notesPages', pages], ['notesRanges', ranges]]) {
             if (value) task[field] = value;
             else delete task[field];
@@ -2850,6 +2891,7 @@ window.addEventListener('online', checkForUpdate);
 setInterval(checkForUpdate, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
 
 dueInput.value = today();
+if (courses.map(carryOverNotesPages).some(Boolean)) save();
 render();
 cleanUpPdfs();
 startCloud();
