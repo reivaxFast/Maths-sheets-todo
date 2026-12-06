@@ -217,7 +217,8 @@ body.menu-open #menu-backdrop { opacity: 1; visibility: visible; }
 }
 .menu-title { font-size: 1.2rem; font-weight: 700; }
 /* Term, beside the course filter */
-#term-choices { box-sizing: border-box; height: 2rem; padding: 2px; flex-wrap: nowrap; }
+/* At the right, so it stays put when the course filter's width changes with the term's courses */
+#term-choices { box-sizing: border-box; height: 2rem; margin-left: auto; padding: 2px; flex-wrap: nowrap; }
 /* On a phone it gets a row of its own, above the course filter */
 @media (max-width: 480px) {
     #filter-bar { flex-wrap: wrap; }
