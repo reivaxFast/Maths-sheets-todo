@@ -2801,9 +2801,51 @@ function renderCourses() {
       save();
       render();
     });
+    // A copy for another term (e.g. Analysis I into Hilary for Analysis II): the tutor, email text
+    // and file name carry over, but not the sheets or notes
+    const copyTo = document.createElement('select');
+    copyTo.setAttribute('aria-label', 'Term to copy it to');
+    const terms = SETTING_CHOICES.term;
+    const here = terms.indexOf(courseTerm(course));
+    for (const t of [...terms.slice(here + 1), ...terms.slice(0, here)]) copyTo.append(new Option(`${TERM_NAMES[t]} term`, t));
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'copy-course';
+    copy.textContent = 'Copy';
+    copy.title = 'A new course with the same tutor, email text and file name, for the term picked. Its sheets and notes stay here.';
+    copy.addEventListener('click', () => {
+      const term = copyTo.value;
+      const fresh = {
+        id: 'c' + nextId(),
+        name: course.name,
+        tutor: course.tutor,
+        email: course.email,
+        notes: course.notes || '',
+        ...(course.fileFormat && { fileFormat: course.fileFormat }),
+        ...(course.emailSubject && { emailSubject: course.emailSubject }),
+        ...(course.emailBody && { emailBody: course.emailBody }),
+        term,
+      };
+      courses.push(fresh);
+      save();
+      render();
+      showMessage(`Copied ${course.name} to ${TERM_NAMES[term]} term. Rename it there if it's changed, e.g. to part II.`, false, {
+        label: 'Show',
+        fn: () => {
+          setTerm(term);
+          openCourseCards.add(fresh.id);
+          renderCourses();
+          courseList.querySelector(`[data-focus="${fresh.id}:name"]`)?.focus();
+        },
+      }, 10);
+    });
+    const copyGroup = document.createElement('div');
+    copyGroup.className = 'course-copy';
+    copyGroup.append(Object.assign(document.createElement('span'), { textContent: 'Copy to' }), copyTo, copy);
+
     const actions = document.createElement('div');
     actions.className = 'course-actions';
-    actions.append(del);
+    actions.append(copyGroup, del);
 
     cardBody.append(fields, courseField('Submission notes', notes), courseField('Submission file name', format, preview),
       filesField, email, actions);

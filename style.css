@@ -719,7 +719,11 @@ h2 {
 }
 .format-preview:empty { display: none; }
 .course-files { margin-top: 0; }
-.course-actions { display: flex; justify-content: flex-end; }
+.course-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.course-copy { display: flex; align-items: center; gap: 0.4rem; margin-right: auto; font-size: 0.85rem; color: var(--text-2); }
+.course-body .course-copy select { width: auto; padding: 0.35rem 0.4rem; font-size: 0.85rem; }
+.copy-course { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.copy-course:hover { border-color: var(--accent); }
 .course-actions button {
     padding: 0.45rem 1rem;
     font-size: 0.9rem;
