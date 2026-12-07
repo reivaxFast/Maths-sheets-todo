@@ -1499,6 +1499,8 @@ function render() {
       label.title = `Due in ${week < 1 ? `${week === 0 ? '0th' : '-1st'}` : ordinal(week)} week of ${TERM_NAMES[taskTerm(task)]} term`;
       head.append(label);
     }
+    // Whether its lectures have happened, and its tutorial (calendar.js)
+    if (window.Calendar) head.append(...Calendar.chips(task));
     info.append(head);
 
     const pdf = document.createElement('div');
@@ -1627,6 +1629,7 @@ function render() {
   }
 
   courseOptions(courseSelect, courseSelect.value, true);
+  window.Calendar?.render();
   renderCourses();
   renderSelection();
   updateReminders();
@@ -3147,6 +3150,7 @@ async function importText(text) {
       ...(isDate(c.lastDue) && { lastDue: c.lastDue }),
       ...(isTime(c.lastTime) && { lastTime: c.lastTime }),
       ...(isTerm(c.term) && { term: c.term }),
+      ...(window.Calendar ? Calendar.cleanCourse(c) : {}),
     });
     courseIds.add(c.id);
     addedCourses++;

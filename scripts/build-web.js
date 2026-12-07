@@ -16,6 +16,7 @@ const files = [
   'version.js',
   'script.js',
   'claude.js',
+  'calendar.js',
   'vendor/', // Folders end in /: copied whole (built by scripts/build-vendor.js)
   'sync.js',
   'mobile.js',

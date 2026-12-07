@@ -5,7 +5,7 @@
 // anything else from other sites always go to the network.
 
 // Changing the name clears the old cache, e.g. after updating a library in node_modules
-const CACHE = 'worksheets-v3';
+const CACHE = 'worksheets-v4';
 const APP_FILES = [
   './',
   'index.html',
@@ -13,6 +13,7 @@ const APP_FILES = [
   'version.js',
   'script.js',
   'claude.js',
+  'calendar.js',
   'sync.js',
   'mobile.js',
   'web.js',

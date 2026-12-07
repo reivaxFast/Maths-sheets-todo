@@ -27,7 +27,10 @@
         <button id="menu-btn" type="button" aria-label="Menu" aria-controls="side-menu" aria-expanded="false" title="Menu">
             <span></span><span></span><span></span>
         </button>
-        <h1>Worksheets</h1>
+        <h1 class="view-tabs" role="tablist" aria-label="View">
+            <button class="view-tab" type="button" role="tab" data-view="worksheets" aria-selected="true">Worksheets</button>
+            <button class="view-tab" type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
+        </h1>
         <div id="menu-backdrop"></div>
         <nav id="side-menu" aria-label="Menu">
             <div class="menu-head">
@@ -47,6 +50,7 @@
         </nav>
     </header>
     <div id="message" hidden></div>
+    <div id="worksheets-view">
     <form id="add-form">
         <select id="task-course" title="Course" required></select>
         <input id="task-sheet" type="text" inputmode="numeric" placeholder="Sheet no." title="Sheet number" required>
@@ -75,6 +79,8 @@
         <h2>Submitted <span class="count" id="count-submitted"></span></h2>
         <ul class="task-list" id="list-submitted"></ul>
     </section>
+    </div>
+    <div id="calendar-view" hidden></div>
     <div id="selection-bar" hidden>
         <span id="selection-text"></span>
         <div id="selection-actions">
@@ -194,6 +200,51 @@
                 <button type="button" data-days="-1">1 day earlier</button>
                 <button type="button" data-days="1">1 day later</button>
                 <button type="button" data-days="7">1 week later</button>
+            </div>
+        </div>
+    </div>
+    <div id="event-modal" class="modal" hidden>
+        <form class="modal-box page-box event-box" role="dialog" aria-labelledby="event-title" novalidate>
+            <div class="modal-head">
+                <h2 id="event-title">Add to the calendar</h2>
+                <button id="event-close" type="button">Close</button>
+            </div>
+            <div class="type-choices" role="group" aria-label="Type">
+                <button type="button" data-type="lecture">Lecture</button>
+                <button type="button" data-type="tutorial">Tutorial</button>
+                <button type="button" data-type="class">Class</button>
+            </div>
+            <p id="event-block-note" class="muted event-note" hidden>From the two-week block. Changes here are for this one only, and copying the block again leaves it as you set it.</p>
+            <label class="page-range"><span>Course</span><select id="event-course"></select></label>
+            <div class="event-times">
+                <label class="page-range"><span>Date</span><input id="event-date" type="date"></label>
+                <label class="page-range"><span>Start</span><input id="event-start" type="time"></label>
+                <label class="page-range"><span>End</span><input id="event-end" type="time"></label>
+            </div>
+            <label class="page-range"><span>Place (optional)</span><input id="event-place" type="text" maxlength="200" placeholder="e.g. Lecture Theatre 1, or your tutor's room"></label>
+            <div class="page-range event-sheets-field" hidden>
+                <span>Sheets it's for</span>
+                <div id="event-sheets" class="event-sheets"></div>
+            </div>
+            <label class="event-cancelled"><input id="event-cancelled" type="checkbox"> Cancelled</label>
+            <p id="event-problem" class="setting-problem" role="alert" hidden></p>
+            <div class="page-actions">
+                <button id="event-delete" class="link-btn danger-link" type="button">Delete</button>
+                <button id="event-save" type="submit">Save</button>
+            </div>
+        </form>
+    </div>
+    <div id="block-modal" class="modal" hidden>
+        <div class="modal-box block-box" role="dialog" aria-labelledby="block-title">
+            <div class="modal-head">
+                <h2 id="block-title">Two-week block</h2>
+                <button id="block-close" type="button">Close</button>
+            </div>
+            <p class="muted block-help">Set up your lectures, tutorials and classes for 1st and 2nd week. Copy to term repeats them across 1st–8th week, and you can then change any week on its own. Copying again updates the weeks, except for what you've changed or deleted by hand.</p>
+            <div id="block-weeks"></div>
+            <p id="block-problem" class="setting-problem" role="alert" hidden></p>
+            <div class="page-actions block-actions">
+                <button id="block-copy" type="button">Copy to 1st–8th week</button>
             </div>
         </div>
     </div>
@@ -376,5 +427,6 @@
     <script src="version.js"></script>
     <script src="script.js"></script>
     <script src="claude.js"></script>
+    <script src="calendar.js"></script>
 </body>
 </html>

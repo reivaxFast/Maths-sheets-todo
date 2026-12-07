@@ -567,6 +567,209 @@ h2 {
     cursor: pointer;
 }
 .move-choices button:hover { border-color: var(--accent); }
+/* Worksheets | Calendar, at the top */
+.view-tabs { display: flex; align-items: baseline; gap: 1rem; margin: 0.5rem 0; }
+.view-tab {
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    background: none;
+    color: var(--muted);
+    border: none;
+    cursor: pointer;
+    transition: color 0.2s;
+}
+.view-tab:hover { color: var(--text-2); }
+.view-tab[aria-selected="true"] { color: var(--strong); cursor: default; }
+.view-tab:not([aria-selected="true"]) { font-size: 0.75em; }
+@media (max-width: 480px) {
+    .view-tabs { font-size: 1.6rem; gap: 0.75rem; }
+}
+#worksheets-view[hidden], #calendar-view[hidden] { display: none; }
+
+/* Tags on a sheet from the calendar */
+.cal-chip {
+    padding: 0.05rem 0.45rem;
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.covered-chip.done { color: var(--ok-text); border-color: var(--ok); background: var(--complete-bg); }
+.tutorial-chip { cursor: pointer; }
+.tutorial-chip:hover { border-color: var(--accent); color: var(--strong); }
+
+/* The calendar: a week grid of lectures, tutorials and classes */
+.cal-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.cal-title { display: flex; flex-direction: column; min-width: 9.5rem; text-align: center; }
+.cal-title .muted { font-size: 0.8rem; color: var(--muted); }
+.cal-toolbar button {
+    padding: 0.4rem 0.75rem;
+    font: inherit;
+    font-size: 0.9rem;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.cal-toolbar button:hover { border-color: var(--accent); }
+.cal-toolbar .cal-nav { width: 2.2rem; padding: 0.3rem 0; font-size: 1.2rem; line-height: 1; }
+.cal-toolbar .cal-block { margin-left: auto; }
+.cal-toolbar .cal-add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.cal-daytabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; margin-bottom: 0.5rem; }
+.cal-daytab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0.35rem 0;
+    font: inherit;
+    font-size: 0.75rem;
+    background: none;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.cal-daytab strong { font-size: 1rem; color: var(--text); }
+.cal-daytab.today strong { color: var(--accent); }
+.cal-daytab[aria-pressed="true"] { background: var(--surface); border-color: var(--border); }
+.cal-daytab.has-events::after { content: ''; position: absolute; bottom: 0.15rem; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); }
+.cal-grid { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cal-head, .cal-body { display: grid; grid-template-columns: 3.2rem repeat(var(--days), minmax(0, 1fr)); }
+.cal-head { border-bottom: 1px solid var(--border); background: var(--surface); }
+.cal-dayhead { display: flex; justify-content: center; align-items: baseline; gap: 0.35rem; padding: 0.4rem 0; font-size: 0.85rem; color: var(--muted); }
+.cal-dayhead strong { font-size: 1.05rem; color: var(--text); }
+.cal-dayhead.today strong { color: var(--accent); }
+.cal-scroll { max-height: calc(100vh - 13rem); min-height: 18rem; overflow-y: auto; }
+.cal-body { position: relative; }
+.cal-times { position: relative; }
+.cal-hour { height: 48px; padding: 0 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; transform: translateY(-0.45rem); }
+.cal-hour:first-child { transform: none; }
+.cal-line { position: absolute; left: 3.2rem; right: 0; border-top: 1px solid var(--soft); pointer-events: none; }
+.cal-day { position: relative; border-left: 1px solid var(--soft); cursor: copy; }
+.cal-day.today { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.cal-now { position: absolute; left: 0; right: 0; z-index: 2; border-top: 2px solid var(--danger); pointer-events: none; }
+.cal-event {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    overflow: hidden;
+    padding: 0.2rem 0.35rem;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: left;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--event);
+    border-radius: 5px;
+    cursor: pointer;
+}
+.cal-event:hover { border-color: var(--event); }
+.cal-event strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cal-event span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-2); }
+.cal-event .cal-event-time { color: var(--muted); }
+.cal-event.type-lecture { --event: var(--info); background: color-mix(in srgb, var(--info) 14%, var(--bg)); }
+.cal-event.type-tutorial { --event: var(--claude); background: color-mix(in srgb, var(--claude) 14%, var(--bg)); }
+.cal-event.type-class { --event: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--bg)); }
+.cal-event.cancelled { opacity: 0.5; }
+.cal-event.cancelled strong { text-decoration: line-through; }
+.cal-empty { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
+@media (max-width: 640px) {
+    .cal-title { flex: 1 1 8rem; min-width: 8rem; }
+    /* The block and Add go on a row of their own */
+    .cal-toolbar .cal-block { margin-left: 0; }
+    .cal-toolbar .cal-block, .cal-toolbar .cal-add { flex: 1 1 40%; }
+    .cal-scroll { max-height: calc(100vh - 16rem); }
+}
+
+/* Adding or changing a lecture, tutorial or class */
+.type-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin-bottom: 1rem; }
+.type-choices button {
+    padding: 0.5rem;
+    font: inherit;
+    font-size: 0.9rem;
+    background: var(--surface);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.type-choices button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.event-box select, .event-box input[type="date"], .event-box input[type="time"] {
+    padding: 0.45rem;
+    font: inherit;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color-scheme: var(--scheme);
+    min-width: 0;
+}
+.event-times { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 0.6rem; }
+.event-note { margin: -0.25rem 0 0.75rem; font-size: 0.85rem; }
+.event-sheets { display: flex; flex-direction: column; gap: 0.3rem; max-height: 10rem; overflow-y: auto; }
+.event-sheets label { display: flex; align-items: center; gap: 0.5rem; color: var(--text); cursor: pointer; }
+.event-sheets input, .event-cancelled input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+.event-sheets .muted { color: var(--muted); font-size: 0.85rem; }
+.event-sheets-field[hidden], .event-cancelled[hidden], #event-delete[hidden], .event-note[hidden] { display: none; }
+.event-cancelled { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-2); cursor: pointer; }
+.danger-link { color: var(--danger-text) !important; }
+#event-save, #block-copy {
+    margin-left: auto;
+    padding: 0.45rem 1.4rem;
+    font-weight: 600;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+}
+#block-copy:disabled { opacity: 0.5; }
+
+/* The two-week block */
+.block-box { width: min(760px, calc(100% - 2rem)); }
+.block-help { margin: -0.25rem 0 1rem; font-size: 0.88rem; color: var(--muted); }
+.block-week { margin-bottom: 1rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; }
+.block-week h3 { margin: 0 0 0.6rem; font-size: 0.95rem; }
+.block-row { display: grid; grid-template-columns: 4.5rem minmax(7rem, 1.6fr) 6rem 5.5rem 5.5rem minmax(5rem, 1fr) 2rem; gap: 0.4rem; margin-bottom: 0.4rem; }
+.block-row select, .block-row input {
+    min-width: 0;
+    padding: 0.35rem;
+    font: inherit;
+    font-size: 0.85rem;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color-scheme: var(--scheme);
+}
+.block-remove { padding: 0; font-size: 1.2rem; background: none; color: var(--muted); border: none; cursor: pointer; }
+.block-remove:hover { color: var(--danger); }
+@media (max-width: 640px) {
+    /* Day and course, then type and times, then place */
+    .block-row {
+        grid-template-columns: 1fr 1fr 1fr 2rem;
+        grid-template-areas: "day course course course" "type start end end" "place place place remove";
+        padding-bottom: 0.4rem;
+        border-bottom: 1px solid var(--soft);
+    }
+    .block-row > :nth-child(1) { grid-area: day; }
+    .block-row > :nth-child(2) { grid-area: course; }
+    .block-row > :nth-child(3) { grid-area: type; }
+    .block-row > :nth-child(4) { grid-area: start; }
+    .block-row > :nth-child(5) { grid-area: end; }
+    .block-row > :nth-child(6) { grid-area: place; }
+    .block-row > :nth-child(7) { grid-area: remove; }
+}
+
 /* The week of term it's due in */
 .week {
     padding: 0.05rem 0.45rem;
@@ -1638,3 +1841,6 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
     .segmented, .segmented-pill, .segmented button { transition: none; }
     .modal:not([hidden]), .modal:not([hidden]) > .modal-box { animation: none; }
 }
+
+/* The bar for ticked sheets belongs to the worksheets */
+body.calendar-open #selection-bar { display: none; }

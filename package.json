@@ -39,6 +39,7 @@
       "version.js",
       "script.js",
       "claude.js",
+      "calendar.js",
       "vendor/**",
       "style.css",
       "icon.png",
