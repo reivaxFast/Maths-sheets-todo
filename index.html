@@ -162,6 +162,24 @@
             </div>
         </div>
     </div>
+    <div id="questions-modal" class="modal" hidden>
+        <div class="modal-box page-box" role="dialog" aria-labelledby="questions-title">
+            <div class="modal-head">
+                <h2 id="questions-title">Questions</h2>
+                <button id="questions-close" type="button">Close</button>
+            </div>
+            <p id="questions-task" class="muted page-file"></p>
+            <div class="questions-count">
+                <label>Number of questions <input id="questions-number" type="number" min="1" max="60" step="1" inputmode="numeric"></label>
+                <button id="questions-claude" class="pdf-attach ask-claude" type="button" title="Claude Haiku reads the problem sheet and counts its questions. Uses your Claude API key.">✦ Count with Claude</button>
+            </div>
+            <div id="questions-grid" class="questions-grid" role="group" aria-label="Tick the questions you've done"></div>
+            <div class="page-actions">
+                <span id="questions-progress" class="muted"></span>
+                <button id="questions-clear" class="link-btn" type="button">Untick all</button>
+            </div>
+        </div>
+    </div>
     <div id="due-modal" class="modal" hidden>
         <form class="modal-box page-box" role="dialog" aria-labelledby="due-title">
             <div class="modal-head">

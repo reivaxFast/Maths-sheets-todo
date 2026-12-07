@@ -1028,11 +1028,45 @@ Worksheets usually follow the notes in order, with each one picking up roughly w
     return { results, cost: dollars(costOf(final.usage, FIND_MODEL)) };
   }
 
+  // Counting the questions on a problem sheet, for ticking them off
+  const COUNT_SYSTEM = `You count the questions on a university problem sheet.
+
+Count the top-level questions: 1, 2, 3 and so on, across every section of the sheet (for example sections A, B and C, or starred and optional questions). Parts such as (a), (b) or (i), (ii) belong to their question and aren't counted separately. Instructions, hints, notes and worked examples aren't questions.`;
+  const COUNT_SCHEMA = {
+    type: 'object',
+    properties: { questions: { type: 'integer', description: 'How many top-level questions the sheet has' } },
+    required: ['questions'],
+    additionalProperties: false,
+  };
+  // sheet: { key, name }. Returns { count, cost }.
+  async function countQuestions(sheet, onStatus) {
+    await loadLibs();
+    const text = (await pageTexts(sheet, onStatus)).join('\n').trim();
+    const content = text.length >= 40
+      ? [{ type: 'text', text: `<problem_sheet>\n${xml(text)}\n</problem_sheet>` }]
+      // Probably scanned: Claude reads the PDF itself
+      : [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await pdfData(await pdfBlob(sheet)) } }];
+    content.push({ type: 'text', text: 'How many questions does this problem sheet have?' });
+    onStatus('Claude Haiku is counting the questions…');
+    const final = await client().messages.create({
+      model: FIND_MODEL,
+      max_tokens: 2000,
+      system: COUNT_SYSTEM,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: COUNT_SCHEMA } },
+      messages: [{ role: 'user', content }],
+    });
+    if (final.stop_reason === 'refusal') throw new UserError('Claude declined to do this for this sheet.');
+    const count = JSON.parse(final.content.filter(b => b.type === 'text').map(b => b.text).join('') || '{}').questions;
+    if (!Number.isInteger(count) || count < 1 || count > 60) throw new UserError("Claude couldn't count the questions on this sheet. Type the number in instead.");
+    return { count, cost: dollars(costOf(final.usage, FIND_MODEL)) };
+  }
+
   // Called by script.js for each task with a worksheet
   window.ClaudeTutor = {
     connected: () => !!apiKey(),
     connect: then => openConnect(then),
     findNotesPages,
+    countQuestions,
     explain,
     taskButton(task) {
       return button('💬 Ask Claude', 'pdf-attach ask-claude', () => openChat(task),

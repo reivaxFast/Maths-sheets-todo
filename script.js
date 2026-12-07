@@ -1570,6 +1570,27 @@ function render() {
     });
 
     // Ask Claude about the worksheet (claude.js), once it has one
+    // The questions done so far, e.g. "✓ 3/8" with a bar filling up
+    if (task.questions || task.status !== 'submitted') {
+      const q = document.createElement('button');
+      q.type = 'button';
+      q.addEventListener('click', () => openQuestions(task));
+      if (task.questions) {
+        const done = task.questionsDone?.length || 0;
+        q.className = 'pdf-link questions-chip' + (done === task.questions ? ' all-done' : '');
+        q.textContent = `✓ ${done}/${task.questions}`;
+        q.title = `${done} of ${task.questions} questions done`;
+        const bar = document.createElement('span');
+        bar.className = 'questions-bar';
+        bar.style.width = `${(100 * done) / task.questions}%`;
+        q.append(bar);
+      } else {
+        q.className = 'pdf-attach';
+        q.textContent = '+ Questions';
+        q.title = 'Tick off the questions as you do them';
+      }
+      pdf.append(q);
+    }
     if (task.problemName && window.ClaudeTutor) pdf.append(ClaudeTutor.taskButton(task));
     info.append(pdf);
 
@@ -2208,6 +2229,130 @@ dueModal.querySelector('form').addEventListener('submit', e => {
 document.getElementById('due-close').addEventListener('click', closeDue);
 dueModal.addEventListener('click', e => e.target === dueModal && closeDue());
 document.addEventListener('keydown', e => e.key === 'Escape' && !dueModal.hidden && closeDue());
+
+// Ticking off a sheet's questions: task.questions is how many there are, task.questionsDone the
+// numbers of those done
+const MAX_QUESTIONS = 60;
+const questionsModal = document.getElementById('questions-modal');
+const questionsNumber = document.getElementById('questions-number');
+const questionsGrid = document.getElementById('questions-grid');
+const questionsClaude = document.getElementById('questions-claude');
+let questionsTaskId = null;
+const questionsTask = () => tasks.find(t => t.id === questionsTaskId); // As it is now (sync may replace it)
+function openQuestions(task) {
+  questionsTaskId = task.id;
+  document.getElementById('questions-task').textContent = taskTitle(task);
+  questionsNumber.value = task.questions || '';
+  questionsClaude.hidden = !(task.problemName && window.ClaudeTutor);
+  showQuestions();
+  questionsModal.hidden = false;
+  if (!task.questions) questionsNumber.focus();
+}
+function closeQuestions() {
+  questionsModal.hidden = true;
+  questionsTaskId = null;
+}
+function showQuestions() {
+  const task = questionsTask();
+  const count = task?.questions || 0;
+  const done = new Set(task?.questionsDone || []);
+  questionsGrid.innerHTML = '';
+  for (let n = 1; n <= count; n++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = n;
+    b.setAttribute('aria-pressed', String(done.has(n)));
+    b.setAttribute('aria-label', `Question ${n}`);
+    b.addEventListener('click', () => {
+      const t = questionsTask();
+      if (!t) return;
+      const now = new Set(t.questionsDone || []);
+      if (now.has(n)) now.delete(n);
+      else now.add(n);
+      if (now.size) t.questionsDone = [...now].sort((a, c) => a - c);
+      else delete t.questionsDone;
+      save();
+      render();
+      showQuestions();
+      questionsGrid.children[n - 1]?.focus();
+    });
+    questionsGrid.append(b);
+  }
+  document.getElementById('questions-progress').textContent = count ? `${done.size} of ${count} done` : 'How many questions are on this sheet?';
+  document.getElementById('questions-clear').hidden = !done.size;
+}
+// Sets how many questions a sheet has (0 for none), keeping the ticks that still fit
+function setQuestions(task, count) {
+  if (count) {
+    task.questions = count;
+    const done = (task.questionsDone || []).filter(n => n <= count);
+    if (done.length) task.questionsDone = done;
+    else delete task.questionsDone;
+  } else {
+    delete task.questions;
+    delete task.questionsDone;
+  }
+}
+questionsNumber.addEventListener('change', () => {
+  const task = questionsTask();
+  const n = Number(questionsNumber.value);
+  if (!task) return;
+  if (questionsNumber.value !== '' && !(Number.isInteger(n) && n >= 1 && n <= MAX_QUESTIONS)) {
+    questionsNumber.value = task.questions || '';
+    showMessage(`Pick a whole number of questions from 1 to ${MAX_QUESTIONS}.`, true);
+    return;
+  }
+  setQuestions(task, questionsNumber.value === '' ? 0 : n);
+  save();
+  render();
+  showQuestions();
+});
+document.getElementById('questions-clear').addEventListener('click', () => {
+  const task = questionsTask();
+  if (!task) return;
+  delete task.questionsDone;
+  save();
+  render();
+  showQuestions();
+});
+// Claude Haiku counts the questions on the problem sheet
+async function countQuestions() {
+  const claude = window.ClaudeTutor;
+  const task = questionsTask();
+  if (!claude || !task?.problemName) return;
+  if (!claude.connected()) {
+    claude.connect(countQuestions);
+    return;
+  }
+  questionsClaude.disabled = true;
+  questionsClaude.textContent = 'Counting…';
+  try {
+    const { count, cost } = await claude.countQuestions(
+      { key: PDF_KINDS.problem.key(task.id), name: task.problemName },
+      text => showMessage(text, false, null, 600),
+    );
+    const now = tasks.find(t => t.id === task.id);
+    if (now) {
+      setQuestions(now, count);
+      save();
+      render();
+    }
+    if (questionsTaskId === task.id) {
+      questionsNumber.value = count;
+      showQuestions();
+    }
+    showMessage(`Claude counted ${count} question${count === 1 ? '' : 's'} (cost ${cost}).`);
+  } catch (e) {
+    showMessage(claude.explain(e), true);
+  } finally {
+    questionsClaude.disabled = false;
+    questionsClaude.textContent = '✦ Count with Claude';
+  }
+}
+questionsClaude.addEventListener('click', countQuestions);
+document.getElementById('questions-close').addEventListener('click', closeQuestions);
+questionsModal.addEventListener('click', e => e.target === questionsModal && closeQuestions());
+document.addEventListener('keydown', e => e.key === 'Escape' && !questionsModal.hidden && closeQuestions());
 
 // Pre-fills the next sheet number for the chosen course (one more than the highest so far)
 function suggestSheet() {
@@ -2924,6 +3069,14 @@ async function importText(text) {
       .filter(([, r]) => r));
     return Object.keys(ranges).length ? { notesRanges: ranges } : {};
   };
+  // How many questions a sheet has and which are done: { questions, questionsDone }, or nothing
+  const questionsFrom = t => {
+    const count = t.questions;
+    if (!Number.isInteger(count) || count < 1 || count > MAX_QUESTIONS) return {};
+    const done = Array.isArray(t.questionsDone)
+      ? [...new Set(t.questionsDone.filter(n => Number.isInteger(n) && n >= 1 && n <= count))].sort((a, b) => a - b) : [];
+    return { questions: count, ...(done.length && { questionsDone: done }) };
+  };
   const validStatuses = STATUSES.map(s => s.id);
   let added = 0;
   for (const t of incomingTasks) {
@@ -2949,6 +3102,7 @@ async function importText(text) {
       ...(isTerm(t.term) && { term: t.term }),
       ...notesPagesFrom(t.notesPages),
       ...notesRangesFrom(t.notesRanges),
+      ...questionsFrom(t),
     };
     await importTaskPdfs(task);
     tasks.push(task);
