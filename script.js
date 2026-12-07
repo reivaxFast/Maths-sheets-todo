@@ -78,6 +78,12 @@ function settingsFrom(saved) {
   for (const name of ['emailSubject', 'emailBody']) {
     if (typeof s[name] !== 'string' || !s[name].trim()) delete s[name];
   }
+  // The Sunday of 1st week in each term ({ michaelmas: '2026-10-11', … }), and the 0th week the
+  // term shown was last changed for by date (see switchTermByDate)
+  const starts = s.termStarts && typeof s.termStarts === 'object' ? s.termStarts : {};
+  s.termStarts = Object.fromEntries(SETTING_CHOICES.term
+    .filter(t => typeof starts[t] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(starts[t])).map(t => [t, starts[t]]));
+  if (typeof s.termAuto !== 'string') s.termAuto = '';
   if (typeof s.changedAt !== 'number') s.changedAt = 0; // When last changed, so the newest wins in sync
   return s;
 }
@@ -186,8 +192,9 @@ function useSettings(remote) {
     selected.clear();
     showTerm(true);
   }
-  // The name is part of submissions' file names
-  if (settings.term !== before.term || NAME_SETTINGS.some(name => settings[name] !== before[name])) render();
+  // The name is part of submissions' file names, and the term dates give the weeks
+  if (settings.term !== before.term || NAME_SETTINGS.some(name => settings[name] !== before[name]) ||
+    JSON.stringify(settings.termStarts) !== JSON.stringify(before.termStarts)) render();
   else updateReminders();
   resizeSmoothly(() => showSettings(true));
 }
@@ -248,6 +255,7 @@ function showSettings(slide = false) {
   if (colours) showSheetColours(colours);
   else sheetProblem.hidden = true;
   showName();
+  showTermDates();
   showEmailTemplate();
   showReminderSetting();
   for (const group of settingGroups) movePill(group, slide);
@@ -288,16 +296,76 @@ function showTerm(slide) {
   document.getElementById('new-course-term').textContent = `to ${TERM_NAMES[settings.term]} term`;
 }
 showTerm(false);
-termChoices.addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b || b.dataset.value === settings.term) return;
-  settings.term = b.dataset.value;
+function setTerm(term) {
+  if (term === settings.term) return;
+  settings.term = term;
   saveSettings();
   // Ticked sheets from the old term are out of sight, so they shouldn't stay ticked
   selected.clear();
   showTerm(true);
   render();
+}
+termChoices.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) setTerm(b.dataset.value);
 });
+
+// Term dates (Settings). Oxford weeks run Sunday to Saturday, from 1st week.
+const addDays = (iso, n) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
+// The week of its term a sheet is due in (1 for 1st week, 0 for 0th week), or null without the dates
+function termWeek(task) {
+  const start = settings.termStarts[taskTerm(task)];
+  if (!start) return null;
+  const week = Math.floor(daysBetween(start, task.due) / 7) + 1;
+  return week >= -1 && week <= 12 ? week : null;
+}
+// The term whose 0th week began most recently, and when that was
+function termByDate() {
+  let best = null;
+  for (const [term, start] of Object.entries(settings.termStarts)) {
+    const from = addDays(start, -7);
+    if (from <= today() && (!best || from > best.from)) best = { term, from };
+  }
+  return best;
+}
+// From 0th week of a term, that term is shown. Only once per term, so picking another one stays.
+function switchTermByDate() {
+  const now = termByDate();
+  if (!now || settings.termAuto === now.from) return;
+  settings.termAuto = now.from;
+  if (settings.term === now.term) {
+    saveSettings();
+    return;
+  }
+  setTerm(now.term);
+  showMessage(`It's ${TERM_NAMES[now.term]} term, so its courses and sheets are shown now.`);
+}
+const termDates = settingsModal.querySelector('.term-dates');
+const termDatesProblem = document.getElementById('term-dates-problem');
+function showTermDates() {
+  for (const input of termDates.querySelectorAll('input')) input.value = settings.termStarts[input.dataset.term] || '';
+}
+termDates.addEventListener('change', e => {
+  const input = e.target;
+  const value = input.value;
+  if (value && new Date(value).getUTCDay() !== 0) {
+    termDatesProblem.textContent = `${formatDate(value)} isn't a Sunday. Oxford weeks start on Sunday: pick the Sunday of 1st week.`;
+    resizeSmoothly(() => (termDatesProblem.hidden = false));
+    return;
+  }
+  resizeSmoothly(() => (termDatesProblem.hidden = true));
+  if (value) settings.termStarts[input.dataset.term] = value;
+  else delete settings.termStarts[input.dataset.term];
+  // Dates typed in now don't change the term shown: only the start of the next term does
+  settings.termAuto = termByDate()?.from || '';
+  saveSettings();
+  render();
+});
+document.addEventListener('visibilitychange', () => document.hidden || switchTermByDate());
 // Background and text colours for recoloured PDFs. Colours that would make text hard to
 // read, or graphs in the notes blend in, are shown in the preview but not saved.
 const sheetBgInput = document.getElementById('sheet-bg');
@@ -1039,6 +1107,8 @@ function today() {
   return d.toISOString().slice(0, 10);
 }
 
+const ordinal = n => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
+
 function formatDate(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, {
@@ -1421,6 +1491,14 @@ function render() {
     due.textContent = 'Due ' + formatDate(task.due) + (task.time ? ', ' + formatTime(task.time) : '');
     due.addEventListener('click', () => openDue(task));
     head.append(title, due);
+    const week = termWeek(task);
+    if (week !== null) {
+      const label = document.createElement('span');
+      label.className = 'week';
+      label.textContent = `Wk ${week}`;
+      label.title = `Due in ${week < 1 ? `${week === 0 ? '0th' : '-1st'}` : ordinal(week)} week of ${TERM_NAMES[taskTerm(task)]} term`;
+      head.append(label);
+    }
     info.append(head);
 
     const pdf = document.createElement('div');
@@ -2925,6 +3003,7 @@ setInterval(checkForUpdate, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
 
 dueInput.value = today();
 if (courses.map(carryOverNotesPages).some(Boolean)) save();
+switchTermByDate();
 render();
 cleanUpPdfs();
 startCloud();
