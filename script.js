@@ -1575,8 +1575,9 @@ function render() {
     });
 
     // Ask Claude about the worksheet (claude.js), once it has one
-    // The questions done so far, e.g. "✓ 3/8" with a bar filling up
-    if (task.questions || task.status !== 'submitted') {
+    // The questions done so far, e.g. "✓ 3/8" with a bar filling up. Only while it's mostly complete;
+    // the questions ticked are kept for when it is again.
+    if (task.status === 'mostly') {
       const q = document.createElement('button');
       q.type = 'button';
       q.addEventListener('click', () => openQuestions(task));
