@@ -932,6 +932,8 @@ For every worksheet, and every set of notes that teaches some of its material, g
 - ranges: the pages that teach what this worksheet is set on, written like "12-18, 23-25". Only the material the worksheet itself covers. If a question relies on something that another worksheet in the list is set on, leave those pages out: they belong to that worksheet. Include definitions, results and worked examples the questions use.
 - openPage: the page the notes should open at for this worksheet, where its material starts (usually the first page of the ranges).
 
+Also count each worksheet's questions: the top-level questions 1, 2, 3 and so on, across every section. Parts such as (a), (b) or (i), (ii) belong to their question and aren't counted separately.
+
 Worksheets usually follow the notes in order, with each one picking up roughly where the previous one stopped, so use that to settle pages on a border. Leave out a set of notes that teaches none of a worksheet's material. Include every worksheet, with an empty list if no notes cover it.`;
   const FIND_SCHEMA = {
     type: 'object',
@@ -942,6 +944,7 @@ Worksheets usually follow the notes in order, with each one picking up roughly w
           type: 'object',
           properties: {
             worksheet: { type: 'string', description: 'The id of the worksheet' },
+            questions: { type: 'integer', description: 'How many top-level questions the worksheet has' },
             notes: {
               type: 'array',
               items: {
@@ -956,7 +959,7 @@ Worksheets usually follow the notes in order, with each one picking up roughly w
               },
             },
           },
-          required: ['worksheet', 'notes'],
+          required: ['worksheet', 'questions', 'notes'],
           additionalProperties: false,
         },
       },
@@ -1014,9 +1017,13 @@ Worksheets usually follow the notes in order, with each one picking up roughly w
 
     // Only pages that exist, tidied to "12–18, 23–25"; the page to open at is within them
     const results = [];
+    const questions = [];
     const sheetIds = new Set(sheets.map(s => String(s.id)));
     for (const w of answer.worksheets || []) {
       if (!sheetIds.has(String(w.worksheet))) continue;
+      if (Number.isInteger(w.questions) && w.questions >= 1 && w.questions <= 60) {
+        questions.push({ sheet: String(w.worksheet), count: w.questions });
+      }
       for (const r of w.notes || []) {
         const count = counts.get(String(r.notes));
         const pages = count && parsePages(String(r.ranges).replace(/[–—]/g, '-').replace(/\s*-\s*/g, '-'), count);
@@ -1025,7 +1032,7 @@ Worksheets usually follow the notes in order, with each one picking up roughly w
         results.push({ sheet: String(w.worksheet), notes: String(r.notes), page, ranges: describePages(pages) });
       }
     }
-    return { results, cost: dollars(costOf(final.usage, FIND_MODEL)) };
+    return { results, questions, cost: dollars(costOf(final.usage, FIND_MODEL)) };
   }
 
   // Counting the questions on a problem sheet, for ticking them off
@@ -1058,7 +1065,8 @@ Count the top-level questions: 1, 2, 3 and so on, across every section of the sh
     if (final.stop_reason === 'refusal') throw new UserError('Claude declined to do this for this sheet.');
     const count = JSON.parse(final.content.filter(b => b.type === 'text').map(b => b.text).join('') || '{}').questions;
     if (!Number.isInteger(count) || count < 1 || count > 60) throw new UserError("Claude couldn't count the questions on this sheet. Type the number in instead.");
-    return { count, cost: dollars(costOf(final.usage, FIND_MODEL)) };
+    const usd = costOf(final.usage, FIND_MODEL);
+    return { count, usd, cost: dollars(usd) };
   }
 
   // Called by script.js for each task with a worksheet
@@ -1067,6 +1075,7 @@ Count the top-level questions: 1, 2, 3 and so on, across every section of the sh
     connect: then => openConnect(then),
     findNotesPages,
     countQuestions,
+    dollars,
     explain,
     taskButton(task) {
       return button('💬 Ask Claude', 'pdf-attach ask-claude', () => openChat(task),

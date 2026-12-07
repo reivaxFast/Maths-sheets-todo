@@ -379,6 +379,16 @@
             </div>
             <div class="setting">
                 <div class="setting-text">
+                    <strong id="auto-count-label">Count questions automatically</strong>
+                    <span class="muted">When Claude is connected, Claude Haiku counts the questions on each sheet with a problem sheet attached, for the ones you have and new ones as you add them. Each sheet costs well under a cent. Submitted sheets are skipped.</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-labelledby="auto-count-label" data-setting="autoCount">
+                    <button type="button" role="radio" data-value="off">Off</button>
+                    <button type="button" role="radio" data-value="on">On</button>
+                </div>
+            </div>
+            <div class="setting">
+                <div class="setting-text">
                     <strong id="calendar-label">Calendar</strong>
                     <span class="muted">The Calendar tab, and the tags it puts on sheets (lectures covered, tutorials). Hiding it keeps your lectures, tutorials and classes.</span>
                 </div>

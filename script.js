@@ -37,6 +37,7 @@ const SETTING_CHOICES = {
   reminder: ['off', '1h', '3h', '1d', 'custom'],
   claude: ['show', 'hide'],
   calendar: ['show', 'hide'], // The Calendar tab (calendar.js)
+  autoCount: ['off', 'on'], // Claude Haiku counting sheets' questions by itself (autoCountQuestions)
   term: ['michaelmas', 'hilary', 'trinity'],
 };
 const TERM_NAMES = { michaelmas: 'Michaelmas', hilary: 'Hilary', trinity: 'Trinity' };
@@ -273,6 +274,7 @@ for (const group of settingGroups) {
     applyTheme();
     applyClaude();
     if (name === 'calendar') render();
+    if (name === 'autoCount') autoCountQuestions();
     if (name === 'reminder') {
       updateReminders();
       if (settings.reminder !== 'off') allowReminders();
@@ -1637,6 +1639,7 @@ function render() {
   renderCourses();
   renderSelection();
   updateReminders();
+  autoCountQuestions();
 }
 
 // Deadline reminders
@@ -2393,6 +2396,51 @@ async function countQuestions() {
   }
 }
 questionsClaude.addEventListener('click', countQuestions);
+
+// With "Count questions automatically" on and Claude connected, Claude Haiku counts the questions
+// on every sheet with a problem sheet and no count yet, one at a time: those already added, and
+// new ones as they're added (render calls this). Submitted sheets are skipped. A sheet it can't
+// count isn't tried again until the app is next opened.
+const countTried = new Set();
+let autoCounting = false;
+async function autoCountQuestions() {
+  const claude = window.ClaudeTutor;
+  const wanted = () => settings.autoCount === 'on' && claude?.connected();
+  if (autoCounting || !wanted()) return;
+  autoCounting = true;
+  let counted = 0;
+  let usd = 0;
+  try {
+    // Started after render has finished, so it doesn't run inside it
+    await new Promise(r => setTimeout(r, 1500));
+    for (;;) {
+      if (!wanted()) break;
+      const task = tasks.find(t => t.problemName && !t.questions && t.status !== 'submitted' && !countTried.has(t.id));
+      if (!task) break;
+      countTried.add(task.id);
+      try {
+        const result = await claude.countQuestions({ key: PDF_KINDS.problem.key(task.id), name: task.problemName }, () => {});
+        usd += result.usd;
+        const now = tasks.find(t => t.id === task.id);
+        if (now && !now.questions) {
+          setQuestions(now, result.count);
+          save();
+          counted++;
+        }
+      } catch (e) {
+        console.warn(`Couldn't count the questions on ${taskTitle(task)}:`, e);
+        // No key, or the key stopped working: stop until next time
+        if (!claude.connected() || e?.status === 401 || e?.status === 403) break;
+      }
+    }
+  } finally {
+    autoCounting = false;
+  }
+  if (counted) {
+    render();
+    showMessage(`Claude counted the questions on ${counted} sheet${counted === 1 ? '' : 's'} (cost ${claude.dollars(usd)}).`);
+  }
+}
 document.getElementById('questions-close').addEventListener('click', closeQuestions);
 questionsModal.addEventListener('click', e => e.target === questionsModal && closeQuestions());
 document.addEventListener('keydown', e => e.key === 'Escape' && !questionsModal.hidden && closeQuestions());
@@ -2501,7 +2549,7 @@ async function findNotesPages(course, button) {
   button.disabled = true;
   button.textContent = 'Finding pages…';
   try {
-    const { results, cost } = await claude.findNotesPages(
+    const { results, questions, cost } = await claude.findNotesPages(
       notes.map(f => ({ id: f.id, key: noteKey(course, f), name: f.name })),
       sheets.map(t => ({ id: t.id, key: PDF_KINDS.problem.key(t.id), name: t.problemName, title: taskTitle(t) })),
       text => showMessage(text, false, null, 600),
@@ -2519,7 +2567,13 @@ async function findNotesPages(course, button) {
       return;
     }
     const before = liveSheets.map(t => [t.id, t.notesPages, t.notesRanges]);
+    const counted = [];
     for (const task of liveSheets) {
+      const q = questions.find(x => x.sheet === String(task.id));
+      if (q && !task.questions) {
+        setQuestions(task, q.count);
+        counted.push(task.id);
+      }
       const mine = results.filter(r => r.sheet === String(task.id));
       for (const f of liveNotes) {
         const r = mine.find(x => x.notes === String(f.id));
@@ -2534,6 +2588,7 @@ async function findNotesPages(course, button) {
         for (const [id, pages, ranges] of before) {
           const task = tasks.find(t => t.id === id);
           if (!task) continue;
+          if (counted.includes(id)) setQuestions(task, 0);
           for (const [field, value] of [['notesPages', pages], ['notesRanges', ranges]]) {
             if (value) task[field] = value;
             else delete task[field];
