@@ -3010,6 +3010,60 @@ async function exportTasks(full) {
     missing > 0);
 }
 
+// Add to calendar: an .ics file with an event for each deadline to come that isn't submitted, in
+// every term. A deadline with a time is a 15-minute event ending then; one without is all day.
+// Each event's id is its task's, so calendars that remember them update rather than add again.
+function calendarFile() {
+  const text = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
+  const pad = n => String(n).padStart(2, '0');
+  const local = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const day = iso => iso.replaceAll('-', '');
+  // Lines longer than 75 bytes are folded, as the format asks (by characters, to keep it simple)
+  const fold = line => line.match(/.{1,60}/gu).join('\r\n ');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const coming = tasks.filter(t => t.status !== 'submitted' && t.due >= today())
+    .sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Worksheets//Deadlines//EN', 'CALSCALE:GREGORIAN',
+    'X-WR-CALNAME:Worksheets'];
+  for (const task of coming) {
+    const course = courseOf(task);
+    let when;
+    if (task.time) {
+      const [y, m, d] = task.due.split('-').map(Number);
+      const [h, min] = task.time.split(':').map(Number);
+      const end = new Date(y, m - 1, d, h, min);
+      when = [`DTSTART:${local(new Date(end.getTime() - 15 * 60e3))}`, `DTEND:${local(end)}`];
+    } else {
+      when = [`DTSTART;VALUE=DATE:${day(task.due)}`, `DTEND;VALUE=DATE:${day(addDays(task.due, 1))}`];
+    }
+    const about = [course?.notes, course?.email && `Tutor: ${course.tutor} (${course.email})`].filter(Boolean).join('\n');
+    lines.push('BEGIN:VEVENT', `UID:task-${task.id}@worksheets`, `DTSTAMP:${stamp}`, ...when,
+      `SUMMARY:${text(`Due: ${taskTitle(task)}`)}`, ...(about ? [`DESCRIPTION:${text(about)}`] : []), 'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return { count: coming.length, ics: lines.map(fold).join('\r\n') + '\r\n' };
+}
+document.getElementById('calendar-btn').addEventListener('click', async () => {
+  const { count, ics } = calendarFile();
+  if (!count) {
+    showMessage('There are no deadlines to come that need adding.');
+    return;
+  }
+  const name = 'worksheets-deadlines.ics';
+  if (window.files?.saveExport) {
+    // On Android: the share sheet, to open it in a calendar app
+    const result = await window.files.saveExport(name, ics);
+    if (!result.ok) showMessage("Couldn't make the calendar file.", true);
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showMessage(`Saved ${count} deadline${count === 1 ? '' : 's'} to ${name}. Open it, or import it in your calendar, to add them.`, false, null, 8);
+});
+
 // The Export window: pick what to export. It closes once the file is made, so the message
 // saying what was exported can be seen.
 const exportModal = document.getElementById('export-modal');
