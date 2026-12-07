@@ -36,6 +36,7 @@ const SETTING_CHOICES = {
   sheets: ['light', 'dark', 'device', 'custom'],
   reminder: ['off', '1h', '3h', '1d', 'custom'],
   claude: ['show', 'hide'],
+  calendar: ['show', 'hide'], // The Calendar tab (calendar.js)
   term: ['michaelmas', 'hilary', 'trinity'],
 };
 const TERM_NAMES = { michaelmas: 'Michaelmas', hilary: 'Hilary', trinity: 'Trinity' };
@@ -193,7 +194,7 @@ function useSettings(remote) {
     showTerm(true);
   }
   // The name is part of submissions' file names, and the term dates give the weeks
-  if (settings.term !== before.term || NAME_SETTINGS.some(name => settings[name] !== before[name]) ||
+  if (settings.term !== before.term || settings.calendar !== before.calendar || NAME_SETTINGS.some(name => settings[name] !== before[name]) ||
     JSON.stringify(settings.termStarts) !== JSON.stringify(before.termStarts)) render();
   else updateReminders();
   resizeSmoothly(() => showSettings(true));
@@ -271,6 +272,7 @@ for (const group of settingGroups) {
     resizeSmoothly(() => showSettings(true));
     applyTheme();
     applyClaude();
+    if (name === 'calendar') render();
     if (name === 'reminder') {
       updateReminders();
       if (settings.reminder !== 'off') allowReminders();
@@ -1460,6 +1462,7 @@ function render() {
 
     const li = document.createElement('li');
     li.className = 'task' + (task.status ? ` status-${task.status}` : '');
+    li.dataset.id = task.id;
     if (dueKey(task) < nowKey() && task.status !== 'submitted') li.classList.add('overdue');
     li.classList.toggle('selected', selected.has(task.id));
 

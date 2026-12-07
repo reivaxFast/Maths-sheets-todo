@@ -682,12 +682,50 @@ h2 {
 .cal-event.type-class { --event: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--bg)); }
 .cal-event.cancelled { opacity: 0.5; }
 .cal-event.cancelled strong { text-decoration: line-through; }
+/* How many sheets are due this week */
+.cal-due-count {
+    margin-left: auto;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.85rem;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.cal-due-count strong { color: var(--strong); }
+.cal-due-count.all-in { border-color: var(--ok); color: var(--ok-text); }
+.cal-toolbar .cal-due-count + .cal-block { margin-left: 0; }
+/* Sheets due each day, under the days */
+.cal-due-row { display: grid; grid-template-columns: 3.2rem repeat(var(--days), minmax(0, 1fr)); border-bottom: 1px solid var(--border); }
+.cal-due-label { padding: 0.3rem 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; }
+.cal-due-cell { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.25rem; border-left: 1px solid var(--soft); min-width: 0; }
+.cal-deadline {
+    overflow: hidden;
+    padding: 0.15rem 0.35rem;
+    font: inherit;
+    font-size: 0.72rem;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text);
+    background: color-mix(in srgb, var(--danger) 14%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.cal-deadline.ready { background: color-mix(in srgb, var(--warn) 14%, var(--bg)); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.cal-deadline.submitted { color: var(--muted); background: var(--surface); border-color: var(--border); text-decoration: line-through; }
+/* A sheet shown from the calendar */
+.task.flash { animation: flash 1.6s ease; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.view-tab[hidden] { display: none; }
 .cal-empty { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
 @media (max-width: 640px) {
     .cal-title { flex: 1 1 8rem; min-width: 8rem; }
     /* The block and Add go on a row of their own */
     .cal-toolbar .cal-block { margin-left: 0; }
     .cal-toolbar .cal-block, .cal-toolbar .cal-add { flex: 1 1 40%; }
+    .cal-due-count { flex: 1 1 100%; order: 1; margin-left: 0; text-align: center; }
     .cal-scroll { max-height: calc(100vh - 16rem); }
 }
 

@@ -32,6 +32,7 @@
   const shortDate = iso => new Date(iso + 'T00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   // Every event, with its course
+  const calendarOn = () => settings.calendar !== 'hide';
   const allEvents = () => courses.flatMap(course => (course.events || []).map(event => ({ course, event })));
   const findEvent = id => allEvents().find(x => x.event.id === id);
 
@@ -74,6 +75,7 @@
   // The tags on a sheet: whether its lectures have happened, and its tutorial or class
   function chips(task) {
     const out = [];
+    if (!calendarOn()) return out;
     const info = coverage(task);
     if (info) {
       const chip = el('span', 'cal-chip covered-chip' + (info.covered ? ' done' : ''),
@@ -132,6 +134,10 @@
   phone.addEventListener('change', () => view === 'calendar' && renderCalendar());
   let nowTimer;
   function renderCalendar() {
+    // Hidden in Settings: no tab, and back to the worksheets
+    const on = calendarOn();
+    tabs.find(t => t.dataset.view === 'calendar').hidden = !on;
+    if (!on && view === 'calendar') setView('worksheets');
     if (view !== 'calendar') return;
     clearTimeout(nowTimer);
     nowTimer = setTimeout(renderCalendar, 60e3); // The line for now moves, and lectures become past
@@ -172,7 +178,16 @@
     const add = el('button', 'cal-add', '+ Add');
     add.type = 'button';
     add.addEventListener('click', () => openEvent(null, { date: shown.includes(today()) ? today() : shown[0], start: '10:00' }));
-    bar.append(prev, title, next, todayBtn, block, add);
+    // How many sheets are due this week
+    const due = tasks.filter(t => days.includes(t.due));
+    const submitted = due.filter(t => t.status === 'submitted').length;
+    const count = el('div', 'cal-due-count' + (due.length && submitted === due.length ? ' all-in' : ''));
+    const when = days.includes(today()) ? 'this week' : tw ? `in ${weekName(tw.week)} week` : 'that week';
+    count.append(el('strong', '', String(due.length)),
+      el('span', '', ` sheet${due.length === 1 ? '' : 's'} due ${when}` + (submitted ? `, ${submitted} submitted` : '')));
+    count.title = due.map(t => `${taskTitle(t)}: ${formatDate(t.due)}${t.time ? ', ' + formatTime(t.time) : ''}` +
+      (t.status === 'submitted' ? ' (submitted)' : '')).join('\n') || 'No sheets due';
+    bar.append(prev, title, next, todayBtn, count, block, add);
     calendarView.append(bar);
 
     // On a phone: a tab for each day of the week
@@ -208,6 +223,27 @@
       const h = el('div', 'cal-dayhead' + (iso === today() ? ' today' : ''));
       h.append(el('span', '', DAY_NAMES[weekday(iso)].slice(0, 3)), el('strong', '', String(Number(iso.slice(8)))));
       head.append(h);
+    }
+    // Sheets due each day, in a row under the days. Clicking one shows it in the worksheets.
+    const deadlines = tasks.filter(t => shown.includes(t.due));
+    let dueRow = null;
+    if (deadlines.length) {
+      dueRow = el('div', 'cal-due-row');
+      dueRow.append(el('div', 'cal-due-label', 'Due'));
+      for (const iso of shown) {
+        const cell = el('div', 'cal-due-cell');
+        for (const task of deadlines.filter(t => t.due === iso).sort((a, b) => (a.time || '23:59').localeCompare(b.time || '23:59'))) {
+          const done = task.status === 'submitted';
+          const b = el('button', 'cal-deadline' + (done ? ' submitted' : task.status ? ' ready' : ''));
+          b.type = 'button';
+          b.textContent = `${done ? '✓' : '⏰'} ${task.time ? task.time + ' ' : ''}${taskTitle(task)}`;
+          b.title = `${taskTitle(task)}: due ${formatDate(task.due)}${task.time ? ', ' + formatTime(task.time) : ''}` +
+            (done ? ' (submitted)' : '');
+          b.addEventListener('click', () => showSheet(task));
+          cell.append(b);
+        }
+        dueRow.append(cell);
+      }
     }
     const scrollBox = el('div', 'cal-scroll');
     const body = el('div', 'cal-body');
@@ -274,7 +310,7 @@
       body.append(line);
     }
     scrollBox.append(body);
-    grid.append(head, scrollBox);
+    grid.append(head, ...(dueRow ? [dueRow] : []), scrollBox);
     calendarView.append(grid);
     if (!events.length) {
       calendarView.append(el('p', 'cal-empty muted', 'Nothing this week. Click a time to add a lecture, tutorial or class, or set up the two-week block to fill the term.'));
@@ -300,6 +336,20 @@
       }
       renderCalendar();
     }, { passive: true });
+  }
+  // Shows a sheet in the worksheets, in its term, highlighted for a moment
+  function showSheet(task) {
+    const term = taskTerm(task);
+    if (term !== settings.term) setTerm(term);
+    setView('worksheets');
+    const li = document.querySelector(`.task[data-id="${task.id}"]`);
+    if (!li) {
+      showMessage('That sheet is hidden by the course filter. Pick All courses to see it.');
+      return;
+    }
+    li.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    li.classList.add('flash');
+    setTimeout(() => li.classList.remove('flash'), 1600);
   }
   function moveWeek(n) {
     weekStart = addDays(weekStart, 7 * n);
