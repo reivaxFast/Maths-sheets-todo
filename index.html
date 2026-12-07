@@ -162,6 +162,22 @@
             </div>
         </div>
     </div>
+    <div id="due-modal" class="modal" hidden>
+        <form class="modal-box page-box" role="dialog" aria-labelledby="due-title">
+            <div class="modal-head">
+                <h2 id="due-title">When it's due</h2>
+                <button id="due-close" type="button">Close</button>
+            </div>
+            <p id="due-task" class="muted page-file"></p>
+            <div class="due-fields">
+                <label class="page-range"><span>Date</span><input id="due-date" type="date" required></label>
+                <label class="page-range"><span>Time (optional)</span><input id="due-time" type="time"></label>
+            </div>
+            <div class="page-actions due-actions">
+                <button id="due-save" type="submit">Save</button>
+            </div>
+        </form>
+    </div>
     <div id="settings-modal" class="modal" hidden>
         <div class="modal-box settings-box">
             <div class="modal-head">

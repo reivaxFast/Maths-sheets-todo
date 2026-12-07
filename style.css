@@ -501,10 +501,21 @@ h2 {
 }
 .title { word-break: break-word; }
 .due {
+    padding: 0;
+    font: inherit;
     font-size: 0.85rem;
+    background: none;
     color: var(--muted);
+    border: none;
+    border-bottom: 1px dashed transparent;
     white-space: nowrap;
+    cursor: pointer;
 }
+/* It's a button, which opens the due date to change */
+.due:hover, .due:focus-visible { color: var(--text-2); border-bottom-color: var(--muted); outline: none; }
+.due-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.due-fields input { color-scheme: var(--scheme); min-width: 0; }
+.page-actions.due-actions { justify-content: flex-end; }
 
 .task-head {
     display: flex;
@@ -1522,7 +1533,7 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 }
 #page-range-problem { margin: -0.5rem 0 1rem; }
 .page-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-#page-save {
+#page-save, #due-save {
     padding: 0.45rem 1.4rem;
     font-weight: 600;
     background: var(--accent);

@@ -1414,9 +1414,12 @@ function render() {
     const title = document.createElement('span');
     title.className = 'title';
     title.textContent = taskTitle(task);
-    const due = document.createElement('span');
+    const due = document.createElement('button');
+    due.type = 'button';
     due.className = 'due';
+    due.title = "Change when it's due";
     due.textContent = 'Due ' + formatDate(task.due) + (task.time ? ', ' + formatTime(task.time) : '');
+    due.addEventListener('click', () => openDue(task));
     head.append(title, due);
     info.append(head);
 
@@ -2093,6 +2096,40 @@ form.addEventListener('submit', e => {
   suggestSheet();
   sheetInput.focus();
 });
+
+// Changing when a sheet is due: its due date, on the task, opens this
+const dueModal = document.getElementById('due-modal');
+const dueDate = document.getElementById('due-date');
+const dueTime = document.getElementById('due-time');
+let dueTaskId = null;
+function openDue(task) {
+  dueTaskId = task.id;
+  document.getElementById('due-task').textContent = taskTitle(task);
+  dueDate.value = task.due;
+  dueTime.value = task.time || '';
+  dueModal.hidden = false;
+  dueDate.focus();
+}
+function closeDue() {
+  dueModal.hidden = true;
+  dueTaskId = null;
+}
+dueModal.querySelector('form').addEventListener('submit', e => {
+  e.preventDefault();
+  // Found again by id, in case sync replaced it while this was open
+  const task = tasks.find(t => t.id === dueTaskId);
+  if (task && isDate(dueDate.value)) {
+    task.due = dueDate.value;
+    if (isTime(dueTime.value)) task.time = dueTime.value;
+    else delete task.time;
+    save();
+    render(); // Re-sorts the list, and moves its reminder
+  }
+  closeDue();
+});
+document.getElementById('due-close').addEventListener('click', closeDue);
+dueModal.addEventListener('click', e => e.target === dueModal && closeDue());
+document.addEventListener('keydown', e => e.key === 'Escape' && !dueModal.hidden && closeDue());
 
 // Pre-fills the next sheet number for the chosen course (one more than the highest so far)
 function suggestSheet() {
