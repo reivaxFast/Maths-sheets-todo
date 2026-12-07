@@ -1966,6 +1966,42 @@ pinBtn.addEventListener('click', () => {
 });
 combinedBtn.addEventListener('click', () => draftEmail(selectedTasks(), true));
 
+// Moving the ticked sheets' due dates together, e.g. when a tutorial moves. They stay ticked.
+const moveModal = document.getElementById('move-modal');
+document.getElementById('move-btn').addEventListener('click', () => {
+  const count = selectedTasks().length;
+  document.getElementById('move-text').textContent =
+    `The ${count} ticked sheet${count === 1 ? '' : 's'} keep${count === 1 ? 's' : ''} ${count === 1 ? 'its' : 'their'} time of day.`;
+  moveModal.hidden = false;
+  moveModal.querySelector('[data-days="7"]').focus();
+});
+const closeMove = () => (moveModal.hidden = true);
+moveModal.querySelector('.move-choices').addEventListener('click', e => {
+  const days = Number(e.target.closest('button')?.dataset.days);
+  if (!days) return;
+  const picked = selectedTasks();
+  const before = picked.map(t => [t.id, t.due]);
+  for (const task of picked) task.due = addDays(task.due, days);
+  save();
+  render();
+  closeMove();
+  const amount = Math.abs(days) === 7 ? '1 week' : '1 day';
+  showMessage(`Moved ${picked.length} sheet${picked.length === 1 ? '' : 's'} ${amount} ${days > 0 ? 'later' : 'earlier'}.`, false, {
+    label: 'Undo',
+    fn: () => {
+      for (const [id, due] of before) {
+        const task = tasks.find(t => t.id === id);
+        if (task) task.due = due;
+      }
+      save();
+      render();
+    },
+  });
+});
+document.getElementById('move-close').addEventListener('click', closeMove);
+moveModal.addEventListener('click', e => e.target === moveModal && closeMove());
+document.addEventListener('keydown', e => e.key === 'Escape' && !moveModal.hidden && closeMove());
+
 // Builds the email from the course's template with each task's submission attached (under
 // the course's file name format), and opens it as a draft: in Outlook on desktop, or the
 // phone's email app on Android. Nothing is sent; that's left to you.

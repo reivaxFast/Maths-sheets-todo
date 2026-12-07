@@ -80,6 +80,7 @@
             <button id="draft-email-btn" type="button">Draft email</button>
             <button id="draft-combined-btn" type="button" hidden title="Merge the submissions into one PDF and email that">Draft as combined</button>
             <button id="pin-btn" class="secondary" type="button">Pin to top</button>
+            <button id="move-btn" class="secondary" type="button">Move dates</button>
             <button id="delete-tasks-btn" class="secondary" type="button">Delete</button>
             <button id="clear-selection-btn" class="secondary" type="button">Clear</button>
         </div>
@@ -177,6 +178,21 @@
             <div class="page-actions">
                 <span id="questions-progress" class="muted"></span>
                 <button id="questions-clear" class="link-btn" type="button">Untick all</button>
+            </div>
+        </div>
+    </div>
+    <div id="move-modal" class="modal" hidden>
+        <div class="modal-box page-box" role="dialog" aria-labelledby="move-title">
+            <div class="modal-head">
+                <h2 id="move-title">Move due dates</h2>
+                <button id="move-close" type="button">Close</button>
+            </div>
+            <p id="move-text" class="muted page-file"></p>
+            <div class="move-choices">
+                <button type="button" data-days="-7">1 week earlier</button>
+                <button type="button" data-days="-1">1 day earlier</button>
+                <button type="button" data-days="1">1 day later</button>
+                <button type="button" data-days="7">1 week later</button>
             </div>
         </div>
     </div>

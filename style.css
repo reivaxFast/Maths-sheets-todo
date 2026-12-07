@@ -554,6 +554,19 @@ h2 {
 .questions-grid button:hover { border-color: var(--muted); }
 .questions-grid button[aria-pressed="true"] { background: var(--complete-bg); color: var(--ok-text); border-color: var(--ok); }
 #questions-clear[hidden] { display: none; }
+/* Moving several due dates */
+.move-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.move-choices button {
+    padding: 0.6rem;
+    font: inherit;
+    font-size: 0.95rem;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.move-choices button:hover { border-color: var(--accent); }
 /* The week of term it's due in */
 .week {
     padding: 0.05rem 0.45rem;
