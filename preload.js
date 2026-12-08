@@ -16,6 +16,15 @@ contextBridge.exposeInMainWorld('reminders', {
     show: reminder => ipcRenderer.invoke('show-reminder', reminder),
 });
 
+// Minimise, maximise and close, drawn by the page (the window has no title bar)
+contextBridge.exposeInMainWorld('windowControls', {
+    minimize: () => ipcRenderer.send('window-minimize'),
+    maximize: () => ipcRenderer.send('window-maximize'),
+    close: () => ipcRenderer.send('window-close'),
+    isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
+    onMaximized: callback => ipcRenderer.on('window-maximized', (event, maximized) => callback(maximized)),
+});
+
 contextBridge.exposeInMainWorld('updates', {
     check: () => ipcRenderer.invoke('check-update'),
     install: () => ipcRenderer.invoke('install-update'),

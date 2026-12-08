@@ -138,6 +138,54 @@ header {
 }
 h1 { margin: 0.5rem 0; }
 
+/* Desktop app: no title bar. The header (and the strip above it) moves the window, and the
+   window buttons are fixed at the top right, level with Worksheets | Calendar. */
+body.frameless header { -webkit-app-region: drag; }
+body.frameless header button, body.frameless #side-menu { -webkit-app-region: no-drag; }
+body.frameless::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1rem;
+    -webkit-app-region: drag;
+}
+#window-controls {
+    position: fixed;
+    top: var(--win-controls-top, 2rem);
+    right: 1rem;
+    display: flex;
+    gap: 0.4rem;
+    z-index: 100;
+}
+#window-controls[hidden] { display: none; }
+/* Windows (the block editor is as tall as the page) start below the window buttons */
+body.frameless .modal { padding-top: max(0px, calc(var(--win-controls-bottom, 4.4rem) - 1.5rem)); box-sizing: border-box; }
+#window-controls button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--text-2);
+    -webkit-app-region: no-drag;
+}
+#window-controls svg {
+    width: 0.7rem;
+    height: 0.7rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    overflow: visible;
+}
+#window-controls button:hover { border-color: var(--accent); color: var(--strong); }
+#window-controls #win-close:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+
 /* The ☰ button beside the title, which opens the side menu */
 #menu-btn {
     position: relative;

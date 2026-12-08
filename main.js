@@ -237,6 +237,8 @@ function createWindow() {
         height: Math.round(Math.min(700 * zoom, display.workAreaSize.height)),
         icon: path.join(__dirname, 'icon.png'),
         backgroundColor: '#1e1e2e',
+        // No title bar: the page draws minimise, maximise and close beside Worksheets | Calendar
+        titleBarStyle: 'hidden',
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             zoomFactor: zoom,
@@ -246,6 +248,9 @@ function createWindow() {
     win.webContents.on('dom-ready', fitToScreen);
     win.on('moved', fitToScreen);
     win.on('maximize', fitToScreen);
+    const sendMaximized = () => win.webContents.send('window-maximized', win.isMaximized());
+    win.on('maximize', sendMaximized);
+    win.on('unmaximize', sendMaximized);
     screen.on('display-metrics-changed', fitToScreen);
     win.webContents.on('did-finish-load', () => {
         if (pendingFile) sendImportFile(pendingFile);
@@ -253,5 +258,11 @@ function createWindow() {
     });
     win.loadFile('index.html');
 }
+
+// The page's window buttons
+ipcMain.on('window-minimize', () => win?.minimize());
+ipcMain.on('window-maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
+ipcMain.on('window-close', () => win?.close());
+ipcMain.handle('window-is-maximized', () => !!win?.isMaximized());
 
 app.on('window-all-closed', () => app.quit());

@@ -553,6 +553,35 @@ function setMenu(open) {
 }
 setMenu(false);
 menuBtn.addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+
+// The desktop app has no title bar: its window buttons sit level with Worksheets | Calendar
+if (window.windowControls) {
+  const controls = document.getElementById('window-controls');
+  const maxBtn = document.getElementById('win-max');
+  const showMaximized = maximized => {
+    maxBtn.title = maxBtn.ariaLabel = maximized ? 'Restore' : 'Maximise';
+    maxBtn.innerHTML = maximized
+      ? '<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg>'
+      : '<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg>';
+  };
+  controls.hidden = false;
+  document.body.classList.add('frameless');
+  document.getElementById('win-min').addEventListener('click', () => windowControls.minimize());
+  maxBtn.addEventListener('click', () => windowControls.maximize());
+  document.getElementById('win-close').addEventListener('click', () => windowControls.close());
+  windowControls.isMaximized().then(showMaximized);
+  windowControls.onMaximized(showMaximized);
+  // Level with the tabs' middle (where the header is with the page scrolled to the top)
+  const header = document.querySelector('header');
+  const level = () => {
+    const top = header.offsetTop + (header.offsetHeight - controls.offsetHeight) / 2;
+    document.body.style.setProperty('--win-controls-top', `${top}px`);
+    document.body.style.setProperty('--win-controls-bottom', `${top + controls.offsetHeight}px`);
+  };
+  level();
+  window.addEventListener('resize', level);
+  document.fonts?.ready.then(level);
+}
 document.getElementById('menu-close').addEventListener('click', () => setMenu(false));
 document.getElementById('menu-backdrop').addEventListener('click', () => setMenu(false));
 sideMenu.querySelector('.actions').addEventListener('click', e => {
