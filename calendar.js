@@ -35,6 +35,31 @@
   const calendarOn = () => settings.calendar !== 'hide';
   const allEvents = () => courses.flatMap(course => (course.events || []).map(event => ({ course, event })));
   const findEvent = id => allEvents().find(x => x.event.id === id);
+  // Tutorials with the same tutor at the same time are one tutorial, shared by their courses.
+  // Each course keeps its own event (so it syncs with the course, and has that course's sheet),
+  // and they're shown and changed together.
+  const tutorKey = course => (course.email || '').trim().toLowerCase() || (course.tutor || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const shareKey = ({ course, event }) => (event.type === 'tutorial' && tutorKey(course)
+    ? `${event.date} ${event.start} ${tutorKey(course)}${event.cancelled ? ' cancelled' : ''}`
+    : event.id);
+  const byCourse = (a, b) => a.course.name.localeCompare(b.course.name);
+  // [{ course, event }] in groups: one event each, or the courses' events of a shared tutorial
+  function groupEvents(list) {
+    const groups = new Map();
+    for (const x of list) {
+      const key = shareKey(x);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(x);
+    }
+    return [...groups.values()].map(g => g.sort(byCourse));
+  }
+  // The events shown and changed along with this one
+  function groupOf(id) {
+    const found = findEvent(id);
+    if (!found) return [];
+    const key = shareKey(found);
+    return key === found.event.id ? [found] : allEvents().filter(x => shareKey(x) === key).sort(byCourse);
+  }
 
   // The term and week a date is in (from Settings' term dates), e.g. { term: 'hilary', week: 3 }
   function termWeekOf(iso) {
@@ -526,19 +551,24 @@
     scrollBox.append(timeGrid({
       from, to, edit: editMode,
       cols: shown.map(iso => ({ key: iso, today: iso === today(), now: iso === today() ? clock.getHours() * 60 + clock.getMinutes() : null })),
-      items: events.filter(x => shown.includes(x.event.date)).map(({ course, event }) => {
-        const sheets = (event.sheets || []).map(id => tasks.find(t => t.id === id)).filter(Boolean);
+      items: groupEvents(events.filter(x => shown.includes(x.event.date))).map(group => {
+        const { event } = group[0];
+        const end = group.reduce((latest, x) => (x.event.end > latest ? x.event.end : latest), event.end);
+        const names = group.map(x => x.course.name).join(' + ');
+        const place = group.find(x => x.event.place)?.event.place;
+        const sheets = group.flatMap(x => (x.event.sheets || []).map(id => tasks.find(t => t.id === id)).filter(Boolean)
+          .map(task => (group.length > 1 ? `${task.sheet} (${x.course.name})` : task.sheet)));
         return {
-          id: event.id, col: event.date, start: event.start, end: event.end, type: event.type, cancelled: event.cancelled,
+          id: event.id, col: event.date, start: event.start, end, type: event.type, cancelled: event.cancelled,
           lines: [
-            ['span', 'cal-event-time', `${event.start}–${event.end}`],
-            ['strong', '', course.name],
-            ['span', '', [TYPES[event.type], event.place].filter(Boolean).join(' · ')],
-            ...(sheets.length ? [['span', 'cal-event-sheets', `Sheet${sheets.length === 1 ? '' : 's'} ${sheets.map(t => t.sheet).join(', ')}`]] : []),
+            ['span', 'cal-event-time', `${event.start}–${end}`],
+            ['strong', '', names],
+            ['span', '', [TYPES[event.type], place].filter(Boolean).join(' · ')],
+            ...(sheets.length ? [['span', 'cal-event-sheets', `Sheet${sheets.length === 1 ? '' : 's'} ${sheets.join(', ')}`]] : []),
           ],
-          title: `${TYPES[event.type]}: ${course.name}${event.cancelled ? ' (cancelled)' : ''}, ${event.start}–${event.end}` +
-            (event.place ? `, ${event.place}` : ''),
-          label: `${TYPES[event.type]} · ${course.name}`,
+          title: `${TYPES[event.type]}${group.length > 1 ? ' together' : ''}: ${names}${event.cancelled ? ' (cancelled)' : ''}, ${event.start}–${end}` +
+            (place ? `, ${place}` : ''),
+          label: `${TYPES[event.type]} · ${names}`,
         };
       }),
       onEmpty: (iso, hour) => openEvent(null, { date: iso, start: hhmm(hour * 60) }),
@@ -610,14 +640,16 @@
       });
       return;
     }
-    const found = findEvent(d.id);
-    if (!found) return;
-    const { event } = found;
+    const group = groupOf(d.id);
+    if (!group.length) return;
+    const { event } = group[0];
     const date = d.kind === 'move' ? d.col : event.date;
-    if (date === event.date && d.start === event.start && d.end === event.end) return;
-    const before = { date: event.date, start: event.start, end: event.end, edited: event.edited };
-    Object.assign(event, { date, start: d.start, end: d.end });
-    if (event.block) event.edited = true; // Kept as it is when the block is copied again
+    if (group.every(x => x.event.date === date && x.event.start === d.start && x.event.end === d.end)) return;
+    const before = group.map(x => [x.event.id, { date: x.event.date, start: x.event.start, end: x.event.end, edited: x.event.edited }]);
+    for (const x of group) {
+      Object.assign(x.event, { date, start: d.start, end: d.end });
+      if (x.event.block) x.event.edited = true; // Kept as it is when the block is copied again
+    }
     save();
     render();
     showMessage(d.kind === 'move'
@@ -625,10 +657,12 @@
       : `The ${TYPES[event.type].toLowerCase()} is now ${d.start}–${d.end}.`, false, {
       label: 'Undo',
       fn: () => {
-        const now = findEvent(event.id)?.event;
-        if (!now) return;
-        Object.assign(now, before);
-        if (!before.edited) delete now.edited;
+        for (const [id, was] of before) {
+          const now = findEvent(id)?.event;
+          if (!now) continue;
+          Object.assign(now, was);
+          if (!was.edited) delete now.edited;
+        }
         save();
         render();
       },
@@ -666,6 +700,7 @@
   const eventProblem = document.getElementById('event-problem');
   const typeButtons = [...eventModal.querySelectorAll('.type-choices button')];
   let editing = null; // The event's id, or null for a new one
+  let sharing = null; // For a shared tutorial: its events' ids, changed together
   let eventType = 'lecture';
   let lastCourseId = '';
 
@@ -674,6 +709,7 @@
   }
   function fillCourses(selectedId) {
     eventCourse.innerHTML = '';
+    eventCourse.disabled = false;
     // This term's courses first
     const sorted = [...courses].sort((a, b) =>
       (courseTerm(a) !== settings.term) - (courseTerm(b) !== settings.term) || a.name.localeCompare(b.name));
@@ -699,6 +735,20 @@
     }
     if (!course) {
       eventSheets.append(el('p', 'muted', 'Pick a course to see its sheets.'));
+      return;
+    }
+    // Shared: one sheet for each course
+    if (sharing) {
+      for (const { course: c, event } of sharing.map(findEvent).filter(Boolean)) {
+        const label = el('label', 'event-sheet-pick');
+        const pick = el('select');
+        pick.dataset.course = c.id;
+        pick.append(new Option('No sheet', ''));
+        for (const task of courseOrder(c)) pick.append(new Option(`Sheet ${task.sheet}, due ${formatDate(task.due)}`, task.id));
+        pick.value = String(event.sheets?.[0] ?? '');
+        label.append(el('span', '', c.name), pick);
+        eventSheets.append(label);
+      }
       return;
     }
     const list = courseOrder(course);
@@ -735,14 +785,23 @@
     }
     const found = id ? findEvent(id) : null;
     editing = found ? id : null;
+    const group = found ? groupOf(id) : [];
+    sharing = group.length > 1 ? group.map(x => x.event.id) : null;
     const event = found?.event || {
       type: fresh.type || eventType,
       date: fresh.date,
       start: fresh.start,
       end: `${String(Math.min(23, Number(fresh.start.slice(0, 2)) + 1)).padStart(2, '0')}:${fresh.start.slice(3)}`,
     };
-    document.getElementById('event-title').textContent = found ? `${TYPES[event.type]}` : 'Add to the calendar';
+    document.getElementById('event-title').textContent = !found ? 'Add to the calendar'
+      : sharing ? `${TYPES[event.type]} together` : TYPES[event.type];
     fillCourses(found?.course.id || fresh?.courseId || lastCourseId);
+    if (sharing) {
+      // The courses sharing it, not to change here
+      eventCourse.innerHTML = '';
+      eventCourse.append(new Option(group.map(x => x.course.name).join(' + '), found.course.id));
+      eventCourse.disabled = true;
+    }
     eventDate.value = event.date;
     eventStart.value = lastStart = event.start;
     eventEnd.value = event.end;
@@ -760,6 +819,7 @@
   const closeEvent = () => {
     eventModal.hidden = true;
     editing = null;
+    sharing = null;
   };
   eventForm.addEventListener('submit', e => {
     e.preventDefault();
@@ -773,6 +833,24 @@
       eventProblem.hidden = false;
       return;
     }
+    const place = eventPlace.value.trim();
+    if (sharing) {
+      for (const { course: c, event } of sharing.map(findEvent).filter(Boolean)) {
+        Object.assign(event, { type: eventType, date: eventDate.value, start: eventStart.value, end: eventEnd.value });
+        if (place) event.place = place;
+        else delete event.place;
+        const pick = eventType === 'lecture' ? '' : eventSheets.querySelector(`select[data-course="${c.id}"]`)?.value;
+        if (pick) event.sheets = [Number(pick)];
+        else delete event.sheets;
+        if (eventCancelled.checked) event.cancelled = true;
+        else delete event.cancelled;
+        if (event.block) event.edited = true;
+      }
+      save();
+      render();
+      closeEvent();
+      return;
+    }
     const sheets = eventType === 'lecture' ? [] : [...eventSheets.querySelectorAll('input:checked')].map(i => Number(i.value));
     const found = editing ? findEvent(editing) : null;
     const event = {
@@ -782,7 +860,6 @@
       start: eventStart.value,
       end: eventEnd.value,
     };
-    const place = eventPlace.value.trim();
     if (place) event.place = place;
     else delete event.place;
     if (sheets.length) event.sheets = sheets;
@@ -798,22 +875,25 @@
     closeEvent();
   });
   document.getElementById('event-delete').addEventListener('click', () => {
-    const found = editing && findEvent(editing);
-    if (!found) return;
-    const { course, event } = found;
-    course.events = course.events.filter(x => x.id !== event.id);
-    // Copying the block again doesn't bring it back
-    if (event.slot) (course.blockSkips ||= []).push(event.slot);
+    const members = (sharing || [editing]).map(id => id && findEvent(id)).filter(Boolean);
+    if (!members.length) return;
+    for (const { course, event } of members) {
+      course.events = course.events.filter(x => x.id !== event.id);
+      // Copying the block again doesn't bring it back
+      if (event.slot) (course.blockSkips ||= []).push(event.slot);
+    }
     save();
     render();
     closeEvent();
-    showMessage(`Deleted the ${TYPES[event.type].toLowerCase()}.`, false, {
+    showMessage(`Deleted the ${TYPES[members[0].event.type].toLowerCase()}.`, false, {
       label: 'Undo',
       fn: () => {
-        const now = courses.find(c => c.id === course.id);
-        if (!now) return;
-        (now.events ||= []).push(event);
-        if (event.slot) now.blockSkips = (now.blockSkips || []).filter(s => s !== event.slot);
+        for (const { course, event } of members) {
+          const now = courses.find(c => c.id === course.id);
+          if (!now) continue;
+          (now.events ||= []).push(event);
+          if (event.slot) now.blockSkips = (now.blockSkips || []).filter(s => s !== event.slot);
+        }
         save();
         render();
       },

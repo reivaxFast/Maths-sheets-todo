@@ -868,6 +868,9 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     border-radius: 6px;
 }
 .event-sheets > p { margin: 0; }
+/* A shared tutorial: a sheet for each course */
+.event-sheet-pick { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0.5rem; }
+.event-sheet-pick span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; align-self: center; }
 .event-sheets label { display: flex; align-items: center; gap: 0.5rem; color: var(--text); cursor: pointer; }
 .event-sheets input, .event-cancelled input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
 .event-sheets .muted { color: var(--muted); font-size: 0.85rem; }
