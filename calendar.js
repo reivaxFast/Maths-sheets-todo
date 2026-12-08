@@ -12,7 +12,7 @@
 (() => {
   const TYPES = { lecture: 'Lecture', tutorial: 'Tutorial', class: 'Class' };
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const HOUR_PX = 48;
+  const HOUR_PX = 72; // Room for an hour-long event's time, course, type and sheets
   const LECTURES_PER_SHEET = 2;
   const BLOCK_REPEATS = 4; // 1st–8th week
   const VIEW_STORAGE = 'view';
@@ -1337,7 +1337,12 @@
     return out;
   }
 
-  window.Calendar = { chips, render: renderCalendar, cleanCourse };
+  // After Ctrl+Z: the block redrawn, and an event's window closed (it may be gone)
+  function refresh() {
+    if (!blockModal.hidden) renderBlock();
+    if (!eventModal.hidden) closeEvent();
+  }
+  window.Calendar = { chips, render: renderCalendar, cleanCourse, refresh };
   setView(view);
   render();
 })();

@@ -647,7 +647,7 @@ h2 {
 .cal-scroll { max-height: calc(100vh - 13rem); min-height: 18rem; overflow-y: auto; }
 .cal-body { position: relative; }
 .cal-times { position: relative; }
-.cal-hour { height: 48px; padding: 0 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; transform: translateY(-0.45rem); }
+.cal-hour { height: 72px; padding: 0 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; transform: translateY(-0.45rem); }
 .cal-hour:first-child { transform: none; }
 .cal-line { position: absolute; left: 3.2rem; right: 0; border-top: 1px solid var(--soft); pointer-events: none; }
 .cal-day { position: relative; border-left: 1px solid var(--soft); cursor: copy; }

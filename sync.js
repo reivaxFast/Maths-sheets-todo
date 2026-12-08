@@ -145,7 +145,7 @@ async function pullAndPush() {
     await pullSettings().catch(() => {});
     if (user) {
       syncError = false;
-      save(); // Saves what arrived and sends anything not sent yet
+      save(changed); // Saves what arrived and sends anything not sent yet
       if (changed) render();
     }
   } catch {
@@ -328,7 +328,7 @@ function startSync(session) {
       { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` },
       payload => {
         if (payload.new?.id && applyRemote(table, payload.new)) {
-          save();
+          save(true);
           render();
         }
       });

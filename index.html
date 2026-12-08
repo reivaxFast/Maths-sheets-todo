@@ -42,7 +42,6 @@
                 <button id="sync-btn" type="button">Sign in to sync</button>
                 <button id="courses-btn" type="button">Courses</button>
                 <button id="export-btn" type="button">Export</button>
-                <button id="calendar-btn" type="button" title="A calendar file of your upcoming deadlines, to add to Google Calendar, Outlook or your phone's calendar">Add to calendar</button>
                 <button id="import-btn" type="button">Import</button>
                 <input id="import-file" type="file" accept=".todo,.json,application/json" hidden>
                 <button id="settings-btn" type="button">Settings</button>
@@ -128,7 +127,7 @@
             <div class="setting">
                 <div class="setting-text">
                     <strong>To share</strong>
-                    <span class="muted">Your courses (with their submission file names and email text), tasks with their due dates, problem sheets and course notes. Leaves out your progress, submissions and marked work, so every task starts incomplete for whoever imports it. Where your name from Settings appears in file names and email text, theirs is used instead.</span>
+                    <span class="muted">Your courses (with their submission file names, email text, and calendar of lectures, tutorials and classes), tasks with their due dates, notes pages and number of questions, problem sheets and course notes. Leaves out your progress (including questions ticked off), submissions and marked work, so every task starts incomplete for whoever imports it. Where your name from Settings appears in file names and email text, theirs is used instead.</span>
                 </div>
                 <button id="export-tasks-btn" class="export-choice" type="button">Export to share</button>
             </div>
@@ -140,6 +139,13 @@
                 <button id="export-all-btn" class="export-choice" type="button">Export everything</button>
             </div>
             <p class="export-intro muted">Settings aren't included in either.</p>
+            <div class="setting">
+                <div class="setting-text">
+                    <strong>Add to calendar</strong>
+                    <span class="muted">A calendar file (.ics) of your deadlines to come, to add to Google Calendar, Outlook or your phone's calendar.</span>
+                </div>
+                <button id="calendar-btn" class="export-choice" type="button">Add to calendar</button>
+            </div>
         </div>
     </div>
     <!-- The page of a course's notes that a task's Notes button opens at -->

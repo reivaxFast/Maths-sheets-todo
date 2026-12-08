@@ -590,11 +590,50 @@ function load(key) {
   }
 }
 
-function save() {
-  localStorage.setItem('tasks', JSON.stringify(tasks));
-  localStorage.setItem('courses', JSON.stringify(courses));
+// Ctrl+Z undoes the last change: each save keeps what was there before (the last 100). A change
+// from another device (remote) clears them, since undoing past it would undo it too.
+const UNDO_STEPS = 100;
+const undoStack = [];
+let savedState = { tasks: JSON.stringify(tasks), courses: JSON.stringify(courses) };
+function save(remote) {
+  const state = { tasks: JSON.stringify(tasks), courses: JSON.stringify(courses) };
+  if (state.tasks !== savedState.tasks || state.courses !== savedState.courses) {
+    if (remote) undoStack.length = 0;
+    else if (!undoing) undoStack.push(savedState);
+    if (undoStack.length > UNDO_STEPS) undoStack.shift();
+  }
+  savedState = state;
+  localStorage.setItem('tasks', state.tasks);
+  localStorage.setItem('courses', state.courses);
   syncChanged();
 }
+let undoing = false;
+function undoLast() {
+  const before = undoStack.pop();
+  if (!before) {
+    showMessage('Nothing to undo.');
+    return;
+  }
+  tasks.splice(0, tasks.length, ...JSON.parse(before.tasks));
+  courses.splice(0, courses.length, ...JSON.parse(before.courses));
+  for (const id of [...selected]) if (!tasks.some(t => t.id === id)) selected.delete(id);
+  undoing = true;
+  try {
+    save();
+  } finally {
+    undoing = false;
+  }
+  render();
+  window.Calendar?.refresh();
+  showMessage('Undone.');
+}
+// Not while typing in a field, where Ctrl+Z undoes the typing
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+  undoLast();
+});
 
 // Timestamp-based ids with random last digits, so items made at the same moment on two
 // synced devices don't collide, bumped so two made here in one millisecond don't either
@@ -1861,15 +1900,12 @@ function removeTaskFile({ id }, kind) {
   delete task[kind.rev];
   save();
   render();
-  const timer = setTimeout(() => {
-    if (!find()?.[kind.field]) deletePdf(kind.key(id)); // Unless another has been added in its place
-  }, UNDO_SECONDS * 1000 + 500);
+  // The PDF stays stored until the app next starts (cleanUpPdfs), so Undo and Ctrl+Z bring it back
   showMessage(`Deleted ${kind.label.toLowerCase()} for ${taskTitle(task)}`, false, {
     label: 'Undo',
     fn: () => {
       const current = find();
       if (!current || current[kind.field]) return;
-      clearTimeout(timer);
       current[kind.field] = name;
       if (rev) current[kind.rev] = rev;
       save();
@@ -2184,7 +2220,6 @@ function buildEmail({ to, toName, subject, body, attachments }) {
 
 const UNDO_SECONDS = 8;
 
-// The PDFs are kept until the undo window has passed, so Undo brings them back too
 // Deletes tasks, with Undo for a few seconds. Their PDFs are only removed once that's passed.
 function deleteTasks(list) {
   // Remembered with their places, so Undo puts each back where it was
@@ -2193,14 +2228,10 @@ function deleteTasks(list) {
   save();
   render();
 
-  const keys = list.flatMap(pdfKeys);
-  const pdfTimer = keys.length
-    ? setTimeout(() => keys.forEach(deletePdf), UNDO_SECONDS * 1000 + 500)
-    : null;
+  // Their PDFs stay stored until the app next starts (cleanUpPdfs), so Undo and Ctrl+Z bring them back
   showMessage(`Deleted ${list.length === 1 ? taskTitle(list[0]) : `${list.length} tasks`}`, false, {
     label: 'Undo',
     fn: () => {
-      clearTimeout(pdfTimer);
       for (const { task, index } of removed) tasks.splice(Math.min(index, tasks.length), 0, task);
       save();
       render();
@@ -2208,7 +2239,8 @@ function deleteTasks(list) {
   });
 }
 
-// Removes PDFs left behind if the app closed during an undo window
+// Removes PDFs no task or course uses any more, when the app starts (not before, so undoing
+// a deletion brings its PDFs back)
 async function cleanUpPdfs() {
   const keys = new Set(storedPdfs().keys());
   for (const key of await pdfStore('readonly', s => s.getAllKeys())) {
@@ -2758,7 +2790,7 @@ function renderCourses() {
       remove.title = 'Remove these notes';
       remove.textContent = '×';
       remove.addEventListener('click', async () => {
-        await deletePdf(noteKey(course, file));
+        // The PDF stays stored until the app next starts, so Ctrl+Z brings it back
         course.files = course.files.filter(f => f.id !== file.id);
         save();
         render();
@@ -2852,7 +2884,7 @@ function renderCourses() {
         noteCount && `its ${noteCount} course notes PDF${noteCount === 1 ? '' : 's'} will be deleted`,
       ].filter(Boolean);
       if (losing.length && !confirm(`Delete "${course.name}"? ${losing.join(', and ')}.`)) return;
-      for (const key of coursePdfs(course).keys()) deletePdf(key);
+      // Its PDFs stay stored until the app next starts, so Ctrl+Z brings them back
       courses = courses.filter(c => c.id !== course.id);
       for (const t of tasks) {
         if (t.courseId !== course.id) continue;
@@ -3012,8 +3044,8 @@ async function exportTasks(full) {
     }),
     tasks: tasks.map(({ problemName, pdfName, markedName, problemRev, pdfRev, markedRev, ...t }) => {
       if (full) return t;
-      const { pinned, ...shared } = t;
-      return { ...shared, status: null }; // Everyone starts with nothing done
+      const { pinned, questionsDone, ...shared } = t;
+      return { ...shared, status: null }; // Everyone starts with nothing done (calendar, notes pages and questions stay)
     }),
   };
   let included = 0;
@@ -3106,6 +3138,7 @@ function calendarFile() {
   return { count: coming.length, ics: lines.map(fold).join('\r\n') + '\r\n' };
 }
 document.getElementById('calendar-btn').addEventListener('click', async () => {
+  document.getElementById('export-modal').hidden = true;
   const { count, ics } = calendarFile();
   if (!count) {
     showMessage('There are no deadlines to come that need adding.');
@@ -3129,7 +3162,7 @@ document.getElementById('calendar-btn').addEventListener('click', async () => {
 // The Export window: pick what to export. It closes once the file is made, so the message
 // saying what was exported can be seen.
 const exportModal = document.getElementById('export-modal');
-const exportChoices = [...exportModal.querySelectorAll('.export-choice')];
+const exportChoices = [...exportModal.querySelectorAll('.export-choice:not(#calendar-btn)')];
 const closeExport = () => (exportModal.hidden = true);
 document.getElementById('export-btn').addEventListener('click', () => {
   exportModal.hidden = false;
@@ -3195,8 +3228,28 @@ async function importText(text) {
 
   const courseIds = new Set(courses.map(c => c.id));
   let addedCourses = 0;
+  let filledIn = 0; // Courses and tasks already here given a calendar, notes pages or questions
   for (const c of incomingCourses) {
-    if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || courseIds.has(c.id)) continue;
+    if (!c || typeof c.id !== 'string' || typeof c.name !== 'string') continue;
+    if (courseIds.has(c.id)) {
+      // Already here: adds lectures, tutorials and classes it doesn't have, and the block if it has none
+      const course = courses.find(x => x.id === c.id);
+      const calendar = window.Calendar ? Calendar.cleanCourse(c) : {};
+      const have = new Set((course.events || []).map(e => e.id));
+      const newEvents = (calendar.events || []).filter(e => !have.has(e.id));
+      let changed = false;
+      if (newEvents.length) {
+        (course.events ||= []).push(...newEvents);
+        changed = true;
+      }
+      if (calendar.block && !course.block?.length) {
+        course.block = calendar.block;
+        if (calendar.blockSkips) course.blockSkips = calendar.blockSkips;
+        changed = true;
+      }
+      if (changed) filledIn++;
+      continue;
+    }
     courses.push({
       id: c.id,
       name: c.name,
@@ -3283,6 +3336,16 @@ async function importText(text) {
     // A task already in the list isn't duplicated, but gets any PDFs it lacks
     const existing = tasks.find(e => e.id === t.id);
     if (existing) {
+      // Its notes pages and number of questions, if it has none
+      const filled = {
+        ...(!existing.notesPages && notesPagesFrom(t.notesPages)),
+        ...(!existing.notesRanges && notesRangesFrom(t.notesRanges)),
+        ...(!existing.questions && questionsFrom({ questions: t.questions })),
+      };
+      if (Object.keys(filled).length) {
+        Object.assign(existing, filled);
+        filledIn++;
+      }
       await importTaskPdfs(existing);
       continue;
     }
@@ -3310,6 +3373,7 @@ async function importText(text) {
   if (added) parts.push(`${added} task${added === 1 ? '' : 's'}`);
   if (addedCourses) parts.push(`${addedCourses} course${addedCourses === 1 ? '' : 's'}`);
   if (addedPdfs) parts.push(`${addedPdfs} PDF${addedPdfs === 1 ? '' : 's'}`);
+  if (filledIn) parts.push(`the calendar, notes pages or questions of ${filledIn} course${filledIn === 1 ? '' : 's'} and sheet${filledIn === 1 ? '' : 's'} you had`);
   showMessage(parts.length ? `Imported ${parts.join(', ')}.` : 'Nothing new to import.');
 }
 
@@ -3354,6 +3418,7 @@ dueInput.value = today();
 if (courses.map(carryOverNotesPages).some(Boolean)) save();
 switchTermByDate();
 render();
+undoStack.length = 0; // Nothing from opening the app to undo
 cleanUpPdfs();
 startCloud();
 checkForUpdate();
