@@ -9,10 +9,14 @@ if (!window.files && !window.Capacitor?.isNativePlatform()) {
   const fitToScreen = () => {
     if (matchMedia('(pointer: coarse)').matches) {
       document.documentElement.style.zoom = '';
+      document.documentElement.style.removeProperty('--zoom');
       return;
     }
     const zoom = Math.min(3, Math.max(0.75, Math.min(screen.width, screen.height) / 900));
-    document.documentElement.style.zoom = zoom > 1 ? Math.max(1, Math.min(zoom, innerWidth / 640)) : zoom;
+    const used = zoom > 1 ? Math.max(1, Math.min(zoom, innerWidth / 640)) : zoom;
+    document.documentElement.style.zoom = used;
+    // The window's width in the page's (zoomed) pixels is 100vw / zoom (style.css)
+    document.documentElement.style.setProperty('--zoom', used);
   };
   fitToScreen();
   window.addEventListener('resize', fitToScreen); // Also when moved to another screen

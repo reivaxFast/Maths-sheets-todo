@@ -426,7 +426,20 @@
     document.body.classList.toggle('calendar-open', view === 'calendar');
     if (view === 'calendar') renderCalendar();
   }
-  for (const tab of tabs) tab.addEventListener('click', () => setView(tab.dataset.view));
+  // Clicking a tab slides the page across (Calendar comes in from the right, Worksheets from the left)
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      const next = tab.dataset.view;
+      if (next === view || !document.startViewTransition || reduceMotion.matches) {
+        setView(next);
+        return;
+      }
+      document.documentElement.dataset.switch = next === 'calendar' ? 'next' : 'back';
+      document.startViewTransition(() => setView(next)).finished
+        .finally(() => delete document.documentElement.dataset.switch);
+    });
+  }
 
   // The week grid
   const phone = matchMedia('(max-width: 640px)');
