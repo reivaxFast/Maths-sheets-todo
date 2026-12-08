@@ -141,15 +141,19 @@ h1 { margin: 0.5rem 0; }
 /* Desktop app: no title bar, as in the Claude app. The header is the top of the window: it stays
    there when the page scrolls, moves the window when dragged, and Windows' minimise, maximise and
    close sit over its right end (main.js makes them as tall as it). */
-body.frameless { padding-top: 0; }
+/* The same gap on every side: above the ☰ button, beside it and at the bottom */
+body.frameless { --edge: 0.75rem; padding: 0 var(--edge) var(--edge); }
 body.frameless header {
     position: sticky;
     top: 0;
     z-index: 12;
     background: var(--bg);
+    padding: var(--edge) 0;
+    box-sizing: border-box;
+    height: calc(2.4rem + 2 * var(--edge));
     -webkit-app-region: drag;
 }
-body.frameless header h1 { margin: 0.35rem 0; }
+body.frameless header h1 { margin: 0; line-height: 2.4rem; }
 body.frameless header button, body.frameless #side-menu, body.frameless #menu-backdrop { -webkit-app-region: no-drag; }
 /* Beside the page on a wide window: the rest of the top bar */
 body.frameless::before {
