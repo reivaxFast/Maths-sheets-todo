@@ -155,6 +155,7 @@ function applyTheme() {
     // behind them (BackdropPlugin.java, which setStyle then paints, so it must come first)
     window.Capacitor?.Plugins?.Backdrop?.setTheme({ theme }).catch(() => {});
     window.Capacitor?.Plugins?.SystemBars?.setStyle({ style: theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {});
+    window.titleBarColours?.();
   };
   // A change of theme crossfades the whole page at once (fading each colour separately made
   // parts of the page flicker out of step). Browsers without view transitions switch at once.
@@ -554,33 +555,41 @@ function setMenu(open) {
 setMenu(false);
 menuBtn.addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
 
-// The desktop app has no title bar: its window buttons sit level with Worksheets | Calendar
-if (window.windowControls) {
-  const controls = document.getElementById('window-controls');
-  const maxBtn = document.getElementById('win-max');
-  const showMaximized = maximized => {
-    maxBtn.title = maxBtn.ariaLabel = maximized ? 'Restore' : 'Maximise';
-    maxBtn.innerHTML = maximized
-      ? '<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg>'
-      : '<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"/></svg>';
-  };
-  controls.hidden = false;
+// The desktop app has no title bar: the header is the top of the window (style.css), with the
+// window buttons over its right end, as tall as the header
+if (window.titleBar) {
   document.body.classList.add('frameless');
-  document.getElementById('win-min').addEventListener('click', () => windowControls.minimize());
-  maxBtn.addEventListener('click', () => windowControls.maximize());
-  document.getElementById('win-close').addEventListener('click', () => windowControls.close());
-  windowControls.isMaximized().then(showMaximized);
-  windowControls.onMaximized(showMaximized);
-  // Level with the tabs' middle (where the header is with the page scrolled to the top)
   const header = document.querySelector('header');
-  const level = () => {
-    const top = header.offsetTop + (header.offsetHeight - controls.offsetHeight) / 2;
-    document.body.style.setProperty('--win-controls-top', `${top}px`);
-    document.body.style.setProperty('--win-controls-bottom', `${top + controls.offsetHeight}px`);
+  const fit = () => window.titleBar.set({ height: header.offsetHeight });
+  fit();
+  new ResizeObserver(fit).observe(header);
+  // The buttons in the theme's colours, dimmed like the page while a window or the menu is open
+  const rgb = colour => {
+    const hex = colour.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1];
+    if (hex) return (hex.length === 3 ? [...hex].map(c => c + c) : hex.match(/../g)).map(h => parseInt(h, 16)).concat(1);
+    const [r, g, b, a = 1] = (colour.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+    return [r, g, b, a];
   };
-  level();
-  window.addEventListener('resize', level);
-  document.fonts?.ready.then(level);
+  const toHex = parts => '#' + parts.slice(0, 3).map(n => Math.round(n).toString(16).padStart(2, '0')).join('');
+  const dimmed = (colour, over) => {
+    const [r, g, b] = rgb(colour);
+    const [or, og, ob, oa] = rgb(over);
+    return toHex([r + (or - r) * oa, g + (og - g) * oa, b + (ob - b) * oa]);
+  };
+  let last = '';
+  window.titleBarColours = () => {
+    const css = getComputedStyle(document.documentElement);
+    const bg = css.getPropertyValue('--bg').trim();
+    const text = css.getPropertyValue('--text').trim();
+    const over = css.getPropertyValue('--overlay').trim();
+    const dim = document.body.classList.contains('menu-open') || !!document.querySelector('.modal:not([hidden])');
+    const colours = { color: dim ? dimmed(bg, over) : toHex(rgb(bg)), symbolColor: dim ? dimmed(text, over) : toHex(rgb(text)) };
+    if (JSON.stringify(colours) === last) return;
+    last = JSON.stringify(colours);
+    window.titleBar.set(colours);
+  };
+  window.titleBarColours();
+  new MutationObserver(window.titleBarColours).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 }
 document.getElementById('menu-close').addEventListener('click', () => setMenu(false));
 document.getElementById('menu-backdrop').addEventListener('click', () => setMenu(false));

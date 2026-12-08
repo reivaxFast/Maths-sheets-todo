@@ -16,13 +16,10 @@ contextBridge.exposeInMainWorld('reminders', {
     show: reminder => ipcRenderer.invoke('show-reminder', reminder),
 });
 
-// Minimise, maximise and close, drawn by the page (the window has no title bar)
-contextBridge.exposeInMainWorld('windowControls', {
-    minimize: () => ipcRenderer.send('window-minimize'),
-    maximize: () => ipcRenderer.send('window-maximize'),
-    close: () => ipcRenderer.send('window-close'),
-    isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
-    onMaximized: callback => ipcRenderer.on('window-maximized', (event, maximized) => callback(maximized)),
+// The window has no title bar: the page's header is the top of it, and Windows' buttons sit
+// over the header's right end, as tall as it and in the theme's colours
+contextBridge.exposeInMainWorld('titleBar', {
+    set: ({ height, color, symbolColor }) => ipcRenderer.send('title-bar', { height, color, symbolColor }),
 });
 
 contextBridge.exposeInMainWorld('updates', {

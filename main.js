@@ -226,8 +226,25 @@ function screenZoom(display) {
 function fitToScreen() {
     if (!win || win.isDestroyed()) return;
     const zoom = screenZoom(screen.getDisplayMatching(win.getBounds()));
-    if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
+    if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) {
+        win.webContents.setZoomFactor(zoom);
+        setTitleBar();
+    }
 }
+
+// The window buttons: as tall as the page's header, in the theme's colours (set by the page)
+const titleBar = { color: '#1e1e2e', symbolColor: '#eeeeee', height: 48 };
+let headerHeight = 0; // In the page's pixels, before the zoom
+function setTitleBar(changes = {}) {
+    Object.assign(titleBar, changes);
+    if (!win || win.isDestroyed()) return;
+    if (headerHeight) titleBar.height = Math.round(headerHeight * win.webContents.getZoomFactor());
+    win.setTitleBarOverlay(titleBar);
+}
+ipcMain.on('title-bar', (event, { height, color, symbolColor }) => {
+    if (height) headerHeight = height;
+    setTitleBar({ ...(color && { color }), ...(symbolColor && { symbolColor }) });
+});
 
 function createWindow() {
     const display = screen.getPrimaryDisplay();
@@ -237,8 +254,10 @@ function createWindow() {
         height: Math.round(Math.min(700 * zoom, display.workAreaSize.height)),
         icon: path.join(__dirname, 'icon.png'),
         backgroundColor: '#1e1e2e',
-        // No title bar: the page draws minimise, maximise and close beside Worksheets | Calendar
+        // No title bar, as in the Claude app: the page's header (Worksheets | Calendar) is the top
+        // of the window, with Windows' own minimise, maximise and close over its right end
         titleBarStyle: 'hidden',
+        titleBarOverlay: titleBar,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             zoomFactor: zoom,
@@ -248,9 +267,6 @@ function createWindow() {
     win.webContents.on('dom-ready', fitToScreen);
     win.on('moved', fitToScreen);
     win.on('maximize', fitToScreen);
-    const sendMaximized = () => win.webContents.send('window-maximized', win.isMaximized());
-    win.on('maximize', sendMaximized);
-    win.on('unmaximize', sendMaximized);
     screen.on('display-metrics-changed', fitToScreen);
     win.webContents.on('did-finish-load', () => {
         if (pendingFile) sendImportFile(pendingFile);
@@ -258,11 +274,5 @@ function createWindow() {
     });
     win.loadFile('index.html');
 }
-
-// The page's window buttons
-ipcMain.on('window-minimize', () => win?.minimize());
-ipcMain.on('window-maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
-ipcMain.on('window-close', () => win?.close());
-ipcMain.handle('window-is-maximized', () => !!win?.isMaximized());
 
 app.on('window-all-closed', () => app.quit());

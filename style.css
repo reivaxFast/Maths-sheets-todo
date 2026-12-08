@@ -138,53 +138,33 @@ header {
 }
 h1 { margin: 0.5rem 0; }
 
-/* Desktop app: no title bar. The header (and the strip above it) moves the window, and the
-   window buttons are fixed at the top right, level with Worksheets | Calendar. */
-body.frameless header { -webkit-app-region: drag; }
-body.frameless header button, body.frameless #side-menu { -webkit-app-region: no-drag; }
+/* Desktop app: no title bar, as in the Claude app. The header is the top of the window: it stays
+   there when the page scrolls, moves the window when dragged, and Windows' minimise, maximise and
+   close sit over its right end (main.js makes them as tall as it). */
+body.frameless { padding-top: 0; }
+body.frameless header {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: var(--bg);
+    -webkit-app-region: drag;
+}
+body.frameless header h1 { margin: 0.35rem 0; }
+body.frameless header button, body.frameless #side-menu, body.frameless #menu-backdrop { -webkit-app-region: no-drag; }
+/* Beside the page on a wide window: the rest of the top bar */
 body.frameless::before {
     content: '';
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    height: 1rem;
+    height: env(titlebar-area-height, 3.4rem);
+    background: var(--bg);
+    z-index: 11;
     -webkit-app-region: drag;
 }
-#window-controls {
-    position: fixed;
-    top: var(--win-controls-top, 2rem);
-    right: 1rem;
-    display: flex;
-    gap: 0.4rem;
-    z-index: 100;
-}
-#window-controls[hidden] { display: none; }
 /* Windows (the block editor is as tall as the page) start below the window buttons */
-body.frameless .modal { padding-top: max(0px, calc(var(--win-controls-bottom, 4.4rem) - 1.5rem)); box-sizing: border-box; }
-#window-controls button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.4rem;
-    height: 2.4rem;
-    padding: 0;
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: 0;
-    color: var(--text-2);
-    -webkit-app-region: no-drag;
-}
-#window-controls svg {
-    width: 0.7rem;
-    height: 0.7rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1;
-    overflow: visible;
-}
-#window-controls button:hover { border-color: var(--accent); color: var(--strong); }
-#window-controls #win-close:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+body.frameless .modal { padding-top: calc(env(titlebar-area-height, 3.4rem) - 1.5rem); box-sizing: border-box; }
 
 /* The ☰ button beside the title, which opens the side menu */
 #menu-btn {
