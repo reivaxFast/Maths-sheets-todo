@@ -691,8 +691,16 @@
     eventSheets.innerHTML = '';
     const field = eventSheets.closest('.event-sheets-field');
     const course = courses.find(c => c.id === eventCourse.value);
-    field.hidden = eventType === 'lecture' || !course;
-    if (field.hidden) return;
+    // Always there, so the dialog stays the same size when the type changes
+    field.hidden = false;
+    if (eventType === 'lecture') {
+      eventSheets.append(el('p', 'muted', `Lectures aren't linked to sheets: every ${LECTURES_PER_SHEET} lectures of a course cover its next sheet.`));
+      return;
+    }
+    if (!course) {
+      eventSheets.append(el('p', 'muted', 'Pick a course to see its sheets.'));
+      return;
+    }
     const list = courseOrder(course);
     if (!list.length) {
       eventSheets.append(el('p', 'muted', 'This course has no sheets yet.'));
