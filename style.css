@@ -807,8 +807,9 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .block-tab .muted { font-size: 0.75rem; color: var(--muted); }
 .block-tab[aria-selected="true"] { background: var(--surface); border-color: var(--accent); }
 .block-tab-count { position: absolute; top: 0.4rem; right: 0.55rem; font-size: 0.75rem; color: var(--muted); }
-.block-box .cal-scroll { max-height: 55vh; min-height: 14rem; }
-.block-box .cal-palette { max-height: calc(55vh + 2.4rem); }
+/* As big as the page: the hours fill the height left */
+.block-box .cal-scroll { max-height: calc(100vh - 22rem); min-height: 14rem; }
+.block-box .cal-palette { max-height: calc(100vh - 19.6rem); }
 .block-detail { margin-top: 0.75rem; }
 .block-detail .block-row { margin-bottom: 0; }
 .block-hint { margin: 0; font-size: 0.85rem; }
@@ -825,7 +826,8 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     .cal-palette-types { flex-wrap: nowrap; }
     .cal-palette-item { padding: 0.35rem 0.55rem; }
     .block-tab { flex: 1; }
-    .block-box .cal-scroll { max-height: 50vh; }
+    .modal-box.block-box { height: calc(100% - 2rem); }
+    .block-box .cal-scroll { max-height: calc(100vh - 27rem); }
     .cal-due-count { flex: 1 1 100%; order: 1; margin-left: 0; text-align: center; }
     .cal-scroll { max-height: calc(100vh - 16rem); }
 }
@@ -884,7 +886,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 #block-copy:disabled { opacity: 0.5; }
 
 /* The two-week block */
-.block-box { width: min(1040px, calc(100% - 2rem)); }
+.modal-box.block-box { box-sizing: border-box; width: min(calc(1200px + 2.5rem + 2px), calc(100% - 2rem)); height: calc(100% - 4rem); }
 .block-help { margin: -0.25rem 0 1rem; font-size: 0.88rem; color: var(--muted); }
 .block-row { display: grid; grid-template-columns: 4.5rem minmax(7rem, 1.6fr) 6rem 5.5rem 5.5rem minmax(5rem, 1fr) 2rem; gap: 0.4rem; margin-bottom: 0.4rem; }
 .block-row select, .block-row input {
