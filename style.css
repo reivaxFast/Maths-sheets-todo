@@ -719,7 +719,7 @@ h2 {
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .view-tab[hidden] { display: none; }
 /* Drag and drop: the courses to drag from, and what's dragged */
-.cal-edit-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.cal-edit-layout { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 0.75rem; align-items: start; }
 .cal-palette {
     display: flex;
     flex-direction: column;
@@ -735,7 +735,8 @@ h2 {
 }
 .cal-palette-help { margin: 0; font-size: 0.75rem; color: var(--muted); }
 .cal-palette-course strong { display: block; overflow: hidden; margin-bottom: 0.3rem; font-size: 0.82rem; white-space: nowrap; text-overflow: ellipsis; }
-.cal-palette-types { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+/* Lecture, Tutorial and Class side by side */
+.cal-palette-types { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 0.25rem; }
 .cal-palette-item {
     padding: 0.2rem 0.45rem;
     font: inherit;
@@ -756,7 +757,10 @@ h2 {
 .cal-event.dragging { opacity: 0.35; }
 .cal-event.selected { box-shadow: 0 0 0 2px var(--accent); }
 .cal-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; }
-.cal-resize::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 1.2rem; margin-left: -0.6rem; border-top: 2px solid var(--event); opacity: 0.6; }
+.cal-resize::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 1.2rem; margin-left: -0.6rem; border-top: 2px solid var(--event); opacity: 0; }
+/* The grip shows on the one pointed at or picked (always, on a touch screen) */
+.cal-event.editable:hover .cal-resize::after, .cal-event.selected .cal-resize::after { opacity: 0.6; }
+@media (hover: none) { .cal-resize::after { opacity: 0.6; } }
 .cal-drop {
     position: absolute;
     left: 2px;
@@ -813,6 +817,20 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .block-detail { margin-top: 0.75rem; }
 .block-detail .block-row { margin-bottom: 0; }
 .block-hint { margin: 0; font-size: 0.85rem; }
+/* On a computer the window fits the screen: the hours take the height that's left, so Copy is
+   always in view */
+@media (min-width: 641px) {
+    .modal-box.block-box { display: flex; flex-direction: column; }
+    .block-box > * { flex: none; }
+    .block-box > #block-weeks { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    #block-weeks > * { flex: none; }
+    #block-weeks > .cal-edit-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+    .block-box .cal-edit-layout > .cal-palette { align-self: start; max-height: 100%; box-sizing: border-box; }
+    .block-box .cal-grid { display: flex; flex-direction: column; min-height: 0; }
+    .block-box .cal-grid > * { flex: none; }
+    .block-box .cal-grid > .cal-scroll { flex: 1; min-height: 6rem; max-height: none; }
+    .block-actions { margin-top: 0.75rem; }
+}
 .cal-empty { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
 @media (max-width: 640px) {
     .cal-title { flex: 1 1 8rem; min-width: 8rem; }
@@ -981,7 +999,8 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     margin-bottom: 1rem;
 }
 .modal-head h2 { margin: 0; }
-#courses-close, #sync-close, #settings-close, #export-close, #page-close {
+#courses-close, #sync-close, #settings-close, #export-close, #page-close,
+#questions-close, #move-close, #event-close, #block-close, #due-close {
     font-size: 0.9rem;
     padding: 0.35rem 0.9rem;
     background: transparent;
