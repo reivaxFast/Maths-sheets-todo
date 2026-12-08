@@ -817,6 +817,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .block-detail { margin-top: 0.75rem; }
 .block-detail .block-row { margin-bottom: 0; }
 .block-hint { margin: 0; font-size: 0.85rem; }
+.block-undo .link-btn { font-size: inherit; }
 /* On a computer the window fits the screen: the hours take the height that's left, so Copy is
    always in view */
 @media (min-width: 641px) {

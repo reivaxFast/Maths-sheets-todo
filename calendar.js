@@ -337,6 +337,7 @@
         const box = el('button', `cal-event type-${item.type}` + (item.cancelled ? ' cancelled' : '') +
           (item.selected ? ' selected' : '') + (cfg.edit ? ' editable' : ''));
         box.type = 'button';
+        box.dataset.id = item.id;
         Object.assign(box.style, {
           top: `${((minutes(item.start) - cfg.from * 60) / 60) * HOUR_PX}px`,
           height: `${Math.max(22, ((minutes(item.end) - minutes(item.start)) / 60) * HOUR_PX - 2)}px`,
@@ -909,8 +910,9 @@
     render();
     closeEvent();
   });
-  document.getElementById('event-delete').addEventListener('click', () => {
-    const members = (sharing || [editing]).map(id => id && findEvent(id)).filter(Boolean);
+  // Deletes an event (all of a shared tutorial), with Undo
+  function deleteEvent(id) {
+    const members = groupOf(id);
     if (!members.length) return;
     for (const { course, event } of members) {
       course.events = course.events.filter(x => x.id !== event.id);
@@ -919,7 +921,6 @@
     }
     save();
     render();
-    closeEvent();
     showMessage(`Deleted the ${TYPES[members[0].event.type].toLowerCase()}.`, false, {
       label: 'Undo',
       fn: () => {
@@ -933,6 +934,11 @@
         render();
       },
     });
+  }
+  document.getElementById('event-delete').addEventListener('click', () => {
+    const id = editing;
+    closeEvent();
+    if (id) deleteEvent(id);
   });
   document.getElementById('event-close').addEventListener('click', closeEvent);
   eventModal.addEventListener('click', e => e.target === eventModal && closeEvent());
@@ -949,6 +955,7 @@
     blockTerm = term;
     blockWeek = 0;
     blockSelected = null;
+    blockUndo = null;
     document.getElementById('block-title').textContent = `Two-week block · ${TERM_NAMES[term]}`;
     blockProblem.hidden = true;
     renderBlock();
@@ -1055,6 +1062,7 @@
       }),
       onOpen: id => {
         blockSelected = id;
+        blockUndo = null;
         renderBlock();
       },
       onDrop: d => {
@@ -1097,6 +1105,19 @@
     const picked = blockGroups(entries).find(g => g.some(x => x.event.id === blockSelected));
     if (picked) {
       for (const x of picked) detail.append(blockRow(x.course, x.event));
+    } else if (blockUndo) {
+      // The last one deleted, to bring back (messages are hidden behind this window)
+      const note = el('p', 'muted block-hint block-undo', blockUndo.text + ' ');
+      const undo = el('button', 'link-btn', 'Undo');
+      undo.type = 'button';
+      undo.addEventListener('click', () => {
+        blockUndo.fn();
+        blockUndo = null;
+        save();
+        renderBlock();
+      });
+      note.append(undo);
+      detail.append(note);
     } else {
       detail.append(el('p', 'muted block-hint', phone.matches
         ? 'Press and hold a lecture, tutorial or class, then drag it onto the day; hold it at the side of the screen to go to the next day. Drag one in the day to move it, or its bottom edge to change how long it is. Tap one to set its place or exact times.'
@@ -1104,6 +1125,50 @@
     }
     blockWeeks.append(detail);
   }
+  // Deletes a block entry (all of a shared tutorial); Undo shows under the grid
+  let blockUndo = null;
+  function deleteBlockEntry(id) {
+    const all = blockCourses().flatMap(course => (course.block || []).map(entry => ({ course, entry })));
+    const group = blockGroups(all).find(g => g.some(x => x.event.id === id));
+    if (!group) return;
+    for (const { course, event } of group) {
+      course.block = course.block.filter(x => x.id !== event.id);
+      if (!course.block.length) delete course.block;
+    }
+    blockSelected = null;
+    blockUndo = {
+      text: `Deleted the ${TYPES[group[0].event.type].toLowerCase()} (${group.map(x => x.course.name).join(' + ')}).`,
+      fn: () => {
+        for (const { course, event } of group) {
+          const now = courses.find(c => c.id === course.id);
+          if (now) (now.block ||= []).push(event);
+        }
+        blockSelected = group[0].event.id;
+      },
+    };
+    save();
+    renderBlock();
+  }
+  // Delete (or Backspace) deletes the activity clicked: the one picked in the block, the one open
+  // in its window, or a calendar box with the keyboard focus. Not while typing in a field.
+  document.addEventListener('keydown', e => {
+    if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.('input, select, textarea, [contenteditable="true"]')) return;
+    if (!blockModal.hidden) {
+      if (!blockSelected) return;
+      e.preventDefault();
+      deleteBlockEntry(blockSelected);
+    } else if (!eventModal.hidden) {
+      if (!editing) return;
+      e.preventDefault();
+      document.getElementById('event-delete').click();
+    } else if (view === 'calendar') {
+      const box = e.target.closest?.('#calendar-view .cal-event');
+      if (!box) return;
+      e.preventDefault();
+      deleteEvent(box.dataset.id);
+    }
+  });
   // The block's entries ({ course, entry }) in groups, as the calendar groups events
   const blockGroups = list => groupEvents(list.map(x => ({ course: x.course, event: x.entry })), x => x.event.day);
   function addBlockEntry(courseId, type, day, start, end) {
@@ -1188,6 +1253,7 @@
       course.block = course.block.filter(x => x.id !== entry.id);
       if (!course.block.length) delete course.block;
       blockSelected = null;
+      blockUndo = null;
       keep();
       renderBlock();
     });
