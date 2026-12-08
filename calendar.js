@@ -106,6 +106,252 @@
     return out;
   }
 
+  // Drag and drop, for the week calendar (in Edit) and the two-week block. Pointer events, so it
+  // works with a mouse (drag straight away) and on a touch screen (press and hold, then drag).
+  // Times snap to 15 minutes.
+  const SNAP = 15;
+  const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  let drag = null;
+  let lastDragEnd = 0; // A click straight after a drag isn't a click
+  let swallowed = false;
+
+  // info: { kind: 'new' | 'move' | 'resize', type, label, duration?, grab? (minutes from the top
+  // to the pointer), itemId?, courseId?, start? and col? (resizing), source? (the box dragged) }
+  function startDrag(e, info) {
+    if (drag || e.button > 0) return;
+    const touch = e.pointerType === 'touch';
+    if (!touch) e.preventDefault(); // No text selection
+    drag = { ...info, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch, started: false };
+    if (touch) drag.timer = setTimeout(beginDrag, 300);
+    window.addEventListener('pointermove', dragMove, { passive: false });
+    window.addEventListener('pointerup', dragUp);
+    window.addEventListener('pointercancel', dragCancel);
+  }
+  function beginDrag() {
+    if (!drag || drag.started) return;
+    drag.started = true;
+    try {
+      navigator.vibrate?.(12);
+    } catch {}
+    document.body.classList.add('cal-dragging');
+    drag.source?.classList.add('dragging');
+    drag.ghost = el('div', `cal-ghost type-${drag.type}`, drag.label);
+    document.body.append(drag.ghost);
+    dragUpdate();
+    const tick = () => {
+      if (!drag?.started) return;
+      dragScroll();
+      drag.frame = requestAnimationFrame(tick);
+    };
+    drag.frame = requestAnimationFrame(tick);
+  }
+  function dragMove(e) {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (!drag.started) {
+      const far = Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > (drag.touch ? 10 : 4);
+      if (far && drag.touch) endDrag(false); // Moved before holding: a scroll or swipe
+      else if (far) beginDrag();
+      return;
+    }
+    e.preventDefault();
+    dragUpdate();
+  }
+  // Where it would land: the day under the pointer and the time there, shown in that day
+  function dragUpdate() {
+    const under = document.elementFromPoint(drag.x, drag.y);
+    const day = drag.kind === 'resize'
+      ? document.querySelector(`.cal-day[data-col="${drag.col}"]`)
+      : under?.closest('.cal-day');
+    const cfg = day?.closest('.cal-body')?.gridCfg;
+    drag.drop = null;
+    if (day && cfg?.edit) {
+      drag.cfg = cfg;
+      drag.scroller = day.closest('.cal-scroll');
+      const at = cfg.from * 60 + ((drag.y - day.getBoundingClientRect().top) / HOUR_PX) * 60;
+      let start, end;
+      if (drag.kind === 'resize') {
+        start = drag.start;
+        end = clamp(Math.round(at / SNAP) * SNAP, start + SNAP, cfg.to * 60);
+      } else {
+        start = clamp(Math.round((at - drag.grab) / SNAP) * SNAP, cfg.from * 60, cfg.to * 60 - drag.duration);
+        end = start + drag.duration;
+      }
+      drag.drop = { cfg, col: day.dataset.col, start, end };
+      const box = (drag.preview ||= el('div', `cal-drop type-${drag.type}`));
+      if (box.parentNode !== day) day.append(box);
+      box.style.top = `${((start - cfg.from * 60) / 60) * HOUR_PX}px`;
+      box.style.height = `${((end - start) / 60) * HOUR_PX - 2}px`;
+      box.textContent = `${hhmm(start)}–${hhmm(end)}`;
+    } else {
+      drag.preview?.remove();
+    }
+    drag.ghost.hidden = !!drag.drop;
+    drag.ghost.style.left = `${drag.x + 12}px`;
+    drag.ghost.style.top = `${drag.y + 12}px`;
+  }
+  // Near the top or bottom of the hours, they scroll; on a phone, held at the side of the
+  // screen, the next or previous day comes in
+  function dragScroll() {
+    const box = drag.scroller?.isConnected ? drag.scroller.getBoundingClientRect() : null;
+    if (box && drag.x >= box.left && drag.x <= box.right) {
+      const step = drag.y < box.top + 36 ? -8 : drag.y > box.bottom - 36 ? 8 : 0;
+      if (step) {
+        drag.scroller.scrollTop += step;
+        dragUpdate();
+      }
+    }
+    const edge = drag.kind === 'resize' || !drag.cfg?.onEdge ? 0
+      : drag.x < 28 ? -1 : drag.x > innerWidth - 28 ? 1 : 0;
+    if (!edge) {
+      clearTimeout(drag.edgeTimer);
+      drag.edgeTimer = null;
+    } else if (!drag.edgeTimer) {
+      drag.edgeTimer = setTimeout(() => {
+        if (!drag) return;
+        drag.edgeTimer = null;
+        drag.cfg.onEdge(edge);
+        dragUpdate();
+      }, 650);
+    }
+  }
+  const dragUp = e => e.pointerId === drag?.pointer && endDrag(true);
+  const dragCancel = e => e.pointerId === drag?.pointer && endDrag(false);
+  function endDrag(drop) {
+    const d = drag;
+    drag = null;
+    clearTimeout(d.timer);
+    clearTimeout(d.edgeTimer);
+    cancelAnimationFrame(d.frame);
+    window.removeEventListener('pointermove', dragMove);
+    window.removeEventListener('pointerup', dragUp);
+    window.removeEventListener('pointercancel', dragCancel);
+    d.ghost?.remove();
+    d.preview?.remove();
+    d.source?.classList.remove('dragging');
+    document.body.classList.remove('cal-dragging');
+    if (!d.started) return;
+    lastDragEnd = Date.now();
+    swallowed = false;
+    if (drop && d.drop) {
+      d.drop.cfg.onDrop({
+        kind: d.kind, id: d.itemId, courseId: d.courseId, type: d.type,
+        col: d.drop.col, start: hhmm(d.drop.start), end: hhmm(d.drop.end),
+      });
+    }
+  }
+  // While dragging on a touch screen the page doesn't scroll, and holding doesn't open a menu
+  document.addEventListener('touchmove', e => drag?.started && e.cancelable && e.preventDefault(), { passive: false });
+  document.addEventListener('contextmenu', e => drag && e.preventDefault());
+  // Only the click the drag itself ends with, straight after it
+  document.addEventListener('click', e => {
+    if (Date.now() - lastDragEnd < 300 && !swallowed) {
+      swallowed = true;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+
+  // The hours of some days, with items placed in them (side by side where they overlap).
+  // cfg: { from, to (hours), cols: [{ key, today?, now? (minutes) }], edit,
+  //   items: [{ id, col, start, end, type, cancelled?, selected?, lines: [[tag, class, text]], title, label }],
+  //   onEmpty?(col, hour), onOpen(id), onDrop({ kind, id?, courseId?, type, col, start, end }), onEdge?(dir) }
+  function timeGrid(cfg) {
+    const body = el('div', 'cal-body');
+    body.gridCfg = cfg;
+    body.style.height = `${(cfg.to - cfg.from) * HOUR_PX}px`;
+    const times = el('div', 'cal-times');
+    for (let h = cfg.from; h < cfg.to; h++) times.append(el('div', 'cal-hour', `${h}:00`));
+    body.append(times);
+    for (const col of cfg.cols) {
+      const day = el('div', 'cal-day' + (col.today ? ' today' : '') + (cfg.onEmpty ? '' : ' no-add'));
+      day.dataset.col = col.key;
+      if (cfg.onEmpty) {
+        day.title = 'Click to add a lecture, tutorial or class';
+        day.addEventListener('click', e => {
+          if (e.target !== day) return;
+          cfg.onEmpty(col.key, Math.min(23, cfg.from + Math.floor(e.offsetY / HOUR_PX)));
+        });
+      }
+      const mine = cfg.items.filter(x => x.col === col.key)
+        .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+      const lanes = [];
+      const placed = mine.map(x => {
+        let lane = lanes.findIndex(end => end <= x.start);
+        if (lane < 0) lane = lanes.push('') - 1;
+        lanes[lane] = x.end;
+        return { item: x, lane };
+      });
+      for (const { item, lane } of placed) {
+        const box = el('button', `cal-event type-${item.type}` + (item.cancelled ? ' cancelled' : '') +
+          (item.selected ? ' selected' : '') + (cfg.edit ? ' editable' : ''));
+        box.type = 'button';
+        Object.assign(box.style, {
+          top: `${((minutes(item.start) - cfg.from * 60) / 60) * HOUR_PX}px`,
+          height: `${Math.max(22, ((minutes(item.end) - minutes(item.start)) / 60) * HOUR_PX - 2)}px`,
+          left: `calc(${(100 * lane) / lanes.length}% + 2px)`,
+          width: `calc(${100 / lanes.length}% - 4px)`,
+        });
+        for (const [tag, className, text] of item.lines) box.append(el(tag, className, text));
+        box.title = item.title + (cfg.edit ? '. Drag to move it, or drag its bottom edge to change how long it is.' : '');
+        box.addEventListener('click', () => cfg.onOpen(item.id));
+        if (cfg.edit) {
+          box.addEventListener('pointerdown', e => startDrag(e, {
+            kind: 'move', itemId: item.id, type: item.type, label: item.label, source: box,
+            duration: minutes(item.end) - minutes(item.start),
+            grab: ((e.clientY - box.getBoundingClientRect().top) / HOUR_PX) * 60,
+          }));
+          const handle = el('span', 'cal-resize');
+          handle.setAttribute('aria-hidden', 'true');
+          handle.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+            startDrag(e, { kind: 'resize', itemId: item.id, type: item.type, label: item.label, source: box, start: minutes(item.start), col: col.key });
+          });
+          box.append(handle);
+        }
+        day.append(box);
+      }
+      // A line at the time now
+      if (col.now != null && col.now >= cfg.from * 60 && col.now <= cfg.to * 60) {
+        const line = el('div', 'cal-now');
+        line.style.top = `${((col.now - cfg.from * 60) / 60) * HOUR_PX}px`;
+        day.append(line);
+      }
+      body.append(day);
+    }
+    for (let h = 0; h < cfg.to - cfg.from; h++) {
+      const line = el('div', 'cal-line');
+      line.style.top = `${h * HOUR_PX}px`;
+      body.append(line);
+    }
+    return body;
+  }
+
+  // The courses, each with a lecture, tutorial and class to drag onto the days. Clicking one
+  // instead calls onPick(courseId, type).
+  function palette(list, onPick) {
+    const box = el('div', 'cal-palette');
+    box.append(el('p', 'cal-palette-help', 'Drag onto a day'));
+    for (const course of list) {
+      const group = el('div', 'cal-palette-course');
+      group.append(el('strong', '', course.name));
+      const row = el('div', 'cal-palette-types');
+      for (const [type, name] of Object.entries(TYPES)) {
+        const b = el('button', `cal-palette-item type-${type}`, name);
+        b.type = 'button';
+        b.title = `Drag onto a day to add a ${name.toLowerCase()} for ${course.name}`;
+        b.addEventListener('pointerdown', e => startDrag(e, { kind: 'new', courseId: course.id, type, label: `${name} · ${course.name}`, duration: 60, grab: 0 }));
+        b.addEventListener('click', () => onPick(course.id, type));
+        row.append(b);
+      }
+      group.append(row);
+      box.append(group);
+    }
+    return box;
+  }
+
   // Worksheets / Calendar, the tabs at the top
   const tabs = [...document.querySelectorAll('.view-tab')];
   const calendarView = document.getElementById('calendar-view');
@@ -116,6 +362,7 @@
   } catch {}
   let weekStart = mondayOf(today());
   let phoneDay = (weekday(today()) + 6) % 7; // On a phone, the day shown: 0 Monday … 6 Sunday
+  let editMode = false; // Edit: drag and drop in the calendar
   function setView(next) {
     view = next;
     try {
@@ -131,7 +378,10 @@
 
   // The week grid
   const phone = matchMedia('(max-width: 640px)');
-  phone.addEventListener('change', () => view === 'calendar' && renderCalendar());
+  phone.addEventListener('change', () => {
+    if (view === 'calendar') renderCalendar();
+    if (!blockModal.hidden) renderBlock();
+  });
   let nowTimer;
   function renderCalendar() {
     // Hidden in Settings: no tab, and back to the worksheets
@@ -140,7 +390,11 @@
     if (!on && view === 'calendar') setView('worksheets');
     if (view !== 'calendar') return;
     clearTimeout(nowTimer);
-    nowTimer = setTimeout(renderCalendar, 60e3); // The line for now moves, and lectures become past
+    // The line for now moves, and lectures become past (not redrawn in the middle of a drag)
+    nowTimer = setTimeout(function tick() {
+      if (drag) nowTimer = setTimeout(tick, 5e3);
+      else renderCalendar();
+    }, 60e3);
     const scroll = calendarView.querySelector('.cal-scroll')?.scrollTop;
     calendarView.innerHTML = '';
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -187,8 +441,26 @@
       el('span', '', ` sheet${due.length === 1 ? '' : 's'} due ${when}` + (submitted ? `, ${submitted} submitted` : '')));
     count.title = due.map(t => `${taskTitle(t)}: ${formatDate(t.due)}${t.time ? ', ' + formatTime(t.time) : ''}` +
       (t.status === 'submitted' ? ' (submitted)' : '')).join('\n') || 'No sheets due';
-    bar.append(prev, title, next, todayBtn, count, block, add);
+    const edit = el('button', 'cal-edit', editMode ? 'Done' : 'Edit');
+    edit.type = 'button';
+    edit.setAttribute('aria-pressed', String(editMode));
+    edit.title = editMode ? 'Stop editing' : 'Drag lectures, tutorials and classes in, and move or resize them';
+    edit.addEventListener('click', () => {
+      editMode = !editMode;
+      renderCalendar();
+    });
+    bar.append(prev, title, next, todayBtn, count, edit, block, add);
     calendarView.append(bar);
+    // The courses of the week's term (or all of them, if it has none)
+    let paletteBox = null;
+    if (editMode) {
+      const inTerm = courses.filter(c => courseTerm(c) === blockTerm);
+      const list = (inTerm.length ? inTerm : [...courses]).sort((a, b) => a.name.localeCompare(b.name));
+      paletteBox = palette(list, (courseId, type) =>
+        openEvent(null, { date: shown.includes(today()) ? today() : shown[0], start: '10:00', courseId, type }));
+      if (!list.length) paletteBox.append(el('p', 'muted', 'Add your courses first (Courses, in the menu).'));
+      if (phone.matches) calendarView.append(paletteBox);
+    }
 
     // On a phone: a tab for each day of the week
     if (phone.matches) {
@@ -214,6 +486,10 @@
     for (const { event } of events) {
       from = Math.min(from, Math.floor(minutes(event.start) / 60));
       to = Math.max(to, Math.ceil(minutes(event.end) / 60));
+    }
+    if (editMode) {
+      from = Math.min(from, 7);
+      to = Math.max(to, 21);
     }
     const grid = el('div', 'cal-grid');
     grid.style.setProperty('--days', shown.length);
@@ -246,74 +522,43 @@
       }
     }
     const scrollBox = el('div', 'cal-scroll');
-    const body = el('div', 'cal-body');
-    body.style.height = `${(to - from) * HOUR_PX}px`;
-    const times = el('div', 'cal-times');
-    for (let h = from; h < to; h++) times.append(el('div', 'cal-hour', `${h}:00`));
-    body.append(times);
-    for (const iso of shown) {
-      const col = el('div', 'cal-day' + (iso === today() ? ' today' : ''));
-      col.title = 'Click to add a lecture, tutorial or class';
-      col.addEventListener('click', e => {
-        if (e.target !== col) return;
-        const hour = Math.min(23, from + Math.floor(e.offsetY / HOUR_PX));
-        openEvent(null, { date: iso, start: `${String(hour).padStart(2, '0')}:00` });
-      });
-      // Side by side when they overlap: each goes in the first lane free at its start
-      const mine = events.filter(x => x.event.date === iso)
-        .sort((a, b) => a.event.start.localeCompare(b.event.start) || a.event.end.localeCompare(b.event.end));
-      const lanes = [];
-      const placed = mine.map(x => {
-        let lane = lanes.findIndex(end => end <= x.event.start);
-        if (lane < 0) lane = lanes.push('') - 1;
-        lanes[lane] = x.event.end;
-        return { ...x, lane };
-      });
-      for (const { course, event, lane } of placed) {
-        const top = ((minutes(event.start) - from * 60) / 60) * HOUR_PX;
-        const height = Math.max(22, ((minutes(event.end) - minutes(event.start)) / 60) * HOUR_PX - 2);
-        const box = el('button', `cal-event type-${event.type}` + (event.cancelled ? ' cancelled' : ''));
-        box.type = 'button';
-        Object.assign(box.style, {
-          top: `${top}px`,
-          height: `${height}px`,
-          left: `calc(${(100 * lane) / lanes.length}% + 2px)`,
-          width: `calc(${100 / lanes.length}% - 4px)`,
-        });
+    const clock = new Date();
+    scrollBox.append(timeGrid({
+      from, to, edit: editMode,
+      cols: shown.map(iso => ({ key: iso, today: iso === today(), now: iso === today() ? clock.getHours() * 60 + clock.getMinutes() : null })),
+      items: events.filter(x => shown.includes(x.event.date)).map(({ course, event }) => {
         const sheets = (event.sheets || []).map(id => tasks.find(t => t.id === id)).filter(Boolean);
-        box.append(
-          el('span', 'cal-event-time', `${event.start}–${event.end}`),
-          el('strong', '', course.name),
-          el('span', '', [TYPES[event.type], event.place].filter(Boolean).join(' · ')),
-        );
-        if (sheets.length) box.append(el('span', 'cal-event-sheets', `Sheet${sheets.length === 1 ? '' : 's'} ${sheets.map(t => t.sheet).join(', ')}`));
-        box.title = `${TYPES[event.type]}: ${course.name}${event.cancelled ? ' (cancelled)' : ''}, ${event.start}–${event.end}` +
-          (event.place ? `, ${event.place}` : '');
-        box.addEventListener('click', () => openEvent(event.id));
-        col.append(box);
-      }
-      // A line at the time now
-      if (iso === today()) {
-        const now = new Date();
-        const at = now.getHours() * 60 + now.getMinutes();
-        if (at >= from * 60 && at <= to * 60) {
-          const line = el('div', 'cal-now');
-          line.style.top = `${((at - from * 60) / 60) * HOUR_PX}px`;
-          col.append(line);
-        }
-      }
-      body.append(col);
-    }
-    for (let h = 0; h < to - from; h++) {
-      const line = el('div', 'cal-line');
-      line.style.top = `${h * HOUR_PX}px`;
-      body.append(line);
-    }
-    scrollBox.append(body);
+        return {
+          id: event.id, col: event.date, start: event.start, end: event.end, type: event.type, cancelled: event.cancelled,
+          lines: [
+            ['span', 'cal-event-time', `${event.start}–${event.end}`],
+            ['strong', '', course.name],
+            ['span', '', [TYPES[event.type], event.place].filter(Boolean).join(' · ')],
+            ...(sheets.length ? [['span', 'cal-event-sheets', `Sheet${sheets.length === 1 ? '' : 's'} ${sheets.map(t => t.sheet).join(', ')}`]] : []),
+          ],
+          title: `${TYPES[event.type]}: ${course.name}${event.cancelled ? ' (cancelled)' : ''}, ${event.start}–${event.end}` +
+            (event.place ? `, ${event.place}` : ''),
+          label: `${TYPES[event.type]} · ${course.name}`,
+        };
+      }),
+      onEmpty: (iso, hour) => openEvent(null, { date: iso, start: hhmm(hour * 60) }),
+      onOpen: id => openEvent(id),
+      onDrop: dropEvent,
+      onEdge: phone.matches ? shiftPhoneDay : null,
+    }));
     grid.append(head, ...(dueRow ? [dueRow] : []), scrollBox);
-    calendarView.append(grid);
+    // In Edit, the courses to drag from: beside the calendar, or above the days on a phone
+    if (paletteBox && !phone.matches) {
+      const layout = el('div', 'cal-edit-layout');
+      layout.append(paletteBox, grid);
+      calendarView.append(layout);
+    } else {
+      calendarView.append(grid);
+    }
     if (!events.length) {
-      calendarView.append(el('p', 'cal-empty muted', 'Nothing this week. Click a time to add a lecture, tutorial or class, or set up the two-week block to fill the term.'));
+      calendarView.append(el('p', 'cal-empty muted', editMode
+        ? 'Nothing this week. Drag a lecture, tutorial or class onto a day, or set up the two-week block to fill the term.'
+        : 'Nothing this week. Click a time to add a lecture, tutorial or class, or set up the two-week block to fill the term.'));
     }
     // Starts at 9:00 the first time, then stays where it was scrolled to
     scrollBox.scrollTop = scroll ?? Math.max(0, (9 - from) * HOUR_PX - 8);
@@ -322,20 +567,72 @@
     let touchX = null;
     scrollBox.addEventListener('touchstart', e => (touchX = e.touches[0].clientX), { passive: true });
     scrollBox.addEventListener('touchend', e => {
-      if (touchX === null || !phone.matches) return;
+      if (touchX === null || !phone.matches || drag || Date.now() - lastDragEnd < 400) return;
       const dx = e.changedTouches[0].clientX - touchX;
       touchX = null;
       if (Math.abs(dx) < 60) return;
-      phoneDay += dx < 0 ? 1 : -1;
-      if (phoneDay > 6) {
-        phoneDay = 0;
-        weekStart = addDays(weekStart, 7);
-      } else if (phoneDay < 0) {
-        phoneDay = 6;
-        weekStart = addDays(weekStart, -7);
-      }
-      renderCalendar();
+      shiftPhoneDay(dx < 0 ? 1 : -1);
     }, { passive: true });
+  }
+  // On a phone: the next or previous day, into the next or previous week
+  function shiftPhoneDay(dir) {
+    phoneDay += dir;
+    if (phoneDay > 6) {
+      phoneDay = 0;
+      weekStart = addDays(weekStart, 7);
+    } else if (phoneDay < 0) {
+      phoneDay = 6;
+      weekStart = addDays(weekStart, -7);
+    }
+    renderCalendar();
+  }
+  // Something dropped on the calendar in Edit: a new event, or one moved or made longer or shorter
+  function dropEvent(d) {
+    if (d.kind === 'new') {
+      const course = courses.find(c => c.id === d.courseId);
+      if (!course) return;
+      const event = { id: 'e' + nextId(), type: d.type, date: d.col, start: d.start, end: d.end };
+      (course.events ||= []).push(event);
+      lastCourseId = course.id;
+      save();
+      render();
+      showMessage(`Added a ${TYPES[d.type].toLowerCase()} for ${course.name}, ${formatDate(d.col)} ${d.start}–${d.end}. ` +
+        `Click it to add a place${d.type === 'lecture' ? '' : ' or sheets'}.`, false, {
+        label: 'Undo',
+        fn: () => {
+          const now = courses.find(c => c.id === course.id);
+          if (!now) return;
+          now.events = (now.events || []).filter(x => x.id !== event.id);
+          if (!now.events.length) delete now.events;
+          save();
+          render();
+        },
+      });
+      return;
+    }
+    const found = findEvent(d.id);
+    if (!found) return;
+    const { event } = found;
+    const date = d.kind === 'move' ? d.col : event.date;
+    if (date === event.date && d.start === event.start && d.end === event.end) return;
+    const before = { date: event.date, start: event.start, end: event.end, edited: event.edited };
+    Object.assign(event, { date, start: d.start, end: d.end });
+    if (event.block) event.edited = true; // Kept as it is when the block is copied again
+    save();
+    render();
+    showMessage(d.kind === 'move'
+      ? `Moved the ${TYPES[event.type].toLowerCase()} to ${formatDate(date)}, ${d.start}–${d.end}.`
+      : `The ${TYPES[event.type].toLowerCase()} is now ${d.start}–${d.end}.`, false, {
+      label: 'Undo',
+      fn: () => {
+        const now = findEvent(event.id)?.event;
+        if (!now) return;
+        Object.assign(now, before);
+        if (!before.edited) delete now.edited;
+        save();
+        render();
+      },
+    });
   }
   // Shows a sheet in the worksheets, in its term, highlighted for a moment
   function showSheet(task) {
@@ -431,13 +728,13 @@
     const found = id ? findEvent(id) : null;
     editing = found ? id : null;
     const event = found?.event || {
-      type: eventType,
+      type: fresh.type || eventType,
       date: fresh.date,
       start: fresh.start,
       end: `${String(Math.min(23, Number(fresh.start.slice(0, 2)) + 1)).padStart(2, '0')}:${fresh.start.slice(3)}`,
     };
     document.getElementById('event-title').textContent = found ? `${TYPES[event.type]}` : 'Add to the calendar';
-    fillCourses(found?.course.id || lastCourseId);
+    fillCourses(found?.course.id || fresh?.courseId || lastCourseId);
     eventDate.value = event.date;
     eventStart.value = lastStart = event.start;
     eventEnd.value = event.end;
@@ -527,12 +824,18 @@
   const blockCourses = () => courses.filter(c => courseTerm(c) === blockTerm).sort((a, b) => a.name.localeCompare(b.name));
   function openBlock(term) {
     blockTerm = term;
+    blockWeek = 0;
+    blockSelected = null;
     document.getElementById('block-title').textContent = `Two-week block · ${TERM_NAMES[term]}`;
     blockProblem.hidden = true;
     renderBlock();
     blockModal.hidden = false;
   }
+  let blockWeek = 0; // The week shown: 0 (1st week) or 1 (2nd week)
+  let blockDay = 1; // On a phone, the day shown: 0 Sunday … 6 Saturday
+  let blockSelected = null; // The entry clicked, whose details show under the grid
   function renderBlock() {
+    const scrolled = blockWeeks.querySelector('.cal-scroll')?.scrollTop;
     blockWeeks.innerHTML = '';
     const list = blockCourses();
     const start = settings.termStarts[blockTerm];
@@ -541,26 +844,142 @@
       blockWeeks.append(el('p', 'muted', `Add your ${TERM_NAMES[blockTerm]} term courses first (Courses, in the menu).`));
       return;
     }
-    const entries = list.flatMap(course => (course.block || []).map(entry => ({ course, entry })))
-      .sort((a, b) => a.entry.day - b.entry.day || a.entry.start.localeCompare(b.entry.start));
+    const entries = list.flatMap(course => (course.block || []).map(entry => ({ course, entry })));
+    if (!entries.some(x => x.entry.id === blockSelected)) blockSelected = null;
+
+    // 1st week / 2nd week
+    const tabs = el('div', 'block-tabs');
+    tabs.setAttribute('role', 'tablist');
     for (const week of [0, 1]) {
-      const section = el('section', 'block-week');
-      section.append(el('h3', '', `${week ? '2nd' : '1st'} week` + (start ? `, from ${formatDate(addDays(start, week * 7))}` : '')));
-      for (const { course, entry } of entries.filter(x => Math.floor(x.entry.day / 7) === week)) {
-        section.append(blockRow(course, entry));
+      const tab = el('button', 'block-tab');
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(week === blockWeek));
+      tab.append(el('strong', '', `${week ? '2nd' : '1st'} week`));
+      if (start) tab.append(el('span', 'muted', `from ${formatDate(addDays(start, week * 7))}`));
+      const n = entries.filter(x => Math.floor(x.entry.day / 7) === week).length;
+      tab.append(el('span', 'block-tab-count', String(n)));
+      tab.addEventListener('click', () => {
+        blockWeek = week;
+        renderBlock();
+      });
+      tabs.append(tab);
+    }
+    blockWeeks.append(tabs);
+
+    // Clicking a course's type, instead of dragging it, adds it at 10:00 on Monday (or the day shown)
+    const paletteBox = palette(list, (courseId, type) =>
+      addBlockEntry(courseId, type, blockWeek * 7 + (phone.matches ? blockDay : 1), '10:00', '11:00'));
+    if (phone.matches) {
+      blockWeeks.append(paletteBox);
+      const strip = el('div', 'cal-daytabs');
+      for (let i = 0; i < 7; i++) {
+        const day = blockWeek * 7 + i;
+        const b = el('button', 'cal-daytab');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(i === blockDay));
+        if (start) b.append(el('span', '', DAY_NAMES[i].slice(0, 1)), el('strong', '', String(Number(addDays(start, day).slice(8)))));
+        else b.append(el('strong', '', DAY_NAMES[i].slice(0, 3)));
+        if (entries.some(x => x.entry.day === day)) b.classList.add('has-events');
+        b.addEventListener('click', () => {
+          blockDay = i;
+          renderBlock();
+        });
+        strip.append(b);
       }
-      const add = el('button', 'pdf-attach', '+ Add');
-      add.type = 'button';
-      add.addEventListener('click', () => {
-        const course = list.find(c => c.id === blockCourseId) || list[0];
-        (course.block ||= []).push({ id: 'b' + nextId(), type: 'lecture', day: week * 7 + 1, start: '10:00', end: '11:00' });
+      blockWeeks.append(strip);
+    }
+
+    // The week, Sunday to Saturday as Oxford weeks go
+    const shown = phone.matches ? [blockWeek * 7 + blockDay] : Array.from({ length: 7 }, (_, i) => blockWeek * 7 + i);
+    let from = 7;
+    let to = 21;
+    for (const { entry } of entries) {
+      from = Math.min(from, Math.floor(minutes(entry.start) / 60));
+      to = Math.max(to, Math.ceil(minutes(entry.end) / 60));
+    }
+    const grid = el('div', 'cal-grid');
+    grid.style.setProperty('--days', shown.length);
+    const head = el('div', 'cal-head');
+    head.append(el('div', 'cal-corner'));
+    for (const day of shown) {
+      const h = el('div', 'cal-dayhead');
+      h.append(el('span', '', DAY_NAMES[day % 7].slice(0, 3)));
+      if (start) h.append(el('strong', '', String(Number(addDays(start, day).slice(8)))));
+      head.append(h);
+    }
+    const scrollBox = el('div', 'cal-scroll');
+    scrollBox.append(timeGrid({
+      from, to, edit: true,
+      cols: shown.map(day => ({ key: `b${day}` })),
+      items: entries.filter(x => shown.includes(x.entry.day)).map(({ course, entry }) => ({
+        id: entry.id, col: `b${entry.day}`, start: entry.start, end: entry.end, type: entry.type,
+        selected: entry.id === blockSelected,
+        lines: [
+          ['span', 'cal-event-time', `${entry.start}–${entry.end}`],
+          ['strong', '', course.name],
+          ['span', '', [TYPES[entry.type], entry.place].filter(Boolean).join(' · ')],
+        ],
+        title: `${TYPES[entry.type]}: ${course.name}, ${DAY_NAMES[entry.day % 7]} ${entry.start}–${entry.end}` + (entry.place ? `, ${entry.place}` : ''),
+        label: `${TYPES[entry.type]} · ${course.name}`,
+      })),
+      onOpen: id => {
+        blockSelected = id;
+        renderBlock();
+      },
+      onDrop: d => {
+        const day = Number(d.col.slice(1));
+        if (d.kind === 'new') {
+          addBlockEntry(d.courseId, d.type, day, d.start, d.end);
+          return;
+        }
+        const found = blockCourses().flatMap(c => c.block || []).find(x => x.id === d.id);
+        if (!found) return;
+        if (d.kind === 'move') found.day = day;
+        found.start = d.start;
+        found.end = d.end;
+        blockSelected = found.id;
         save();
         renderBlock();
-        blockWeeks.querySelectorAll('.block-week')[week].querySelector('.block-row:last-of-type select')?.focus();
-      });
-      section.append(add);
-      blockWeeks.append(section);
+      },
+      onEdge: phone.matches ? dir => {
+        const day = clamp(blockWeek * 7 + blockDay + dir, 0, 13);
+        blockWeek = Math.floor(day / 7);
+        blockDay = day % 7;
+        renderBlock();
+      } : null,
+    }));
+    grid.append(head, scrollBox);
+    if (phone.matches) {
+      blockWeeks.append(grid);
+    } else {
+      const layout = el('div', 'cal-edit-layout');
+      layout.append(paletteBox, grid);
+      blockWeeks.append(layout);
     }
+    scrollBox.scrollTop = scrolled ?? Math.max(0, (9 - from) * HOUR_PX - 8);
+
+    // The one clicked: its course, type, times and place, to change
+    const detail = el('div', 'block-detail');
+    const picked = entries.find(x => x.entry.id === blockSelected);
+    if (picked) {
+      detail.append(blockRow(picked.course, picked.entry));
+    } else {
+      detail.append(el('p', 'muted block-hint', phone.matches
+        ? 'Press and hold a lecture, tutorial or class, then drag it onto the day; hold it at the side of the screen to go to the next day. Drag one in the day to move it, or its bottom edge to change how long it is. Tap one to set its place or exact times.'
+        : 'Drag a lecture, tutorial or class onto a day. Drag one to move it, or its bottom edge to change how long it is. Click one to set its place or exact times.'));
+    }
+    blockWeeks.append(detail);
+  }
+  function addBlockEntry(courseId, type, day, start, end) {
+    const course = courses.find(c => c.id === courseId);
+    if (!course) return;
+    const entry = { id: 'b' + nextId(), type, day, start, end };
+    (course.block ||= []).push(entry);
+    blockCourseId = courseId;
+    blockSelected = entry.id;
+    save();
+    renderBlock();
   }
   // One line of the block: day, course, type, times and place. Changes are kept straight away.
   function blockRow(course, entry) {
@@ -630,6 +1049,7 @@
     remove.addEventListener('click', () => {
       course.block = course.block.filter(x => x.id !== entry.id);
       if (!course.block.length) delete course.block;
+      blockSelected = null;
       keep();
       renderBlock();
     });

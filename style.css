@@ -618,7 +618,6 @@ h2 {
 }
 .cal-toolbar button:hover { border-color: var(--accent); }
 .cal-toolbar .cal-nav { width: 2.2rem; padding: 0.3rem 0; font-size: 1.2rem; line-height: 1; }
-.cal-toolbar .cal-block { margin-left: auto; }
 .cal-toolbar .cal-add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .cal-daytabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; margin-bottom: 0.5rem; }
 .cal-daytab {
@@ -719,12 +718,114 @@ h2 {
 .task.flash { animation: flash 1.6s ease; }
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .view-tab[hidden] { display: none; }
+/* Drag and drop: the courses to drag from, and what's dragged */
+.cal-edit-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.cal-palette {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    max-height: calc(100vh - 13rem);
+    overflow-y: auto;
+    padding: 0.6rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.cal-palette-help { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.cal-palette-course strong { display: block; overflow: hidden; margin-bottom: 0.3rem; font-size: 0.82rem; white-space: nowrap; text-overflow: ellipsis; }
+.cal-palette-types { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.cal-palette-item {
+    padding: 0.2rem 0.45rem;
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--text);
+    background: color-mix(in srgb, var(--event) 14%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--event) 45%, transparent);
+    border-left: 3px solid var(--event);
+    border-radius: 4px;
+    cursor: grab;
+    -webkit-touch-callout: none;
+}
+.cal-palette-item:hover { border-color: var(--event); }
+.cal-palette-item.type-lecture, .cal-drop.type-lecture, .cal-ghost.type-lecture { --event: var(--info); }
+.cal-palette-item.type-tutorial, .cal-drop.type-tutorial, .cal-ghost.type-tutorial { --event: var(--claude); }
+.cal-palette-item.type-class, .cal-drop.type-class, .cal-ghost.type-class { --event: var(--ok); }
+.cal-event.editable { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cal-event.dragging { opacity: 0.35; }
+.cal-event.selected { box-shadow: 0 0 0 2px var(--accent); }
+.cal-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; }
+.cal-resize::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 1.2rem; margin-left: -0.6rem; border-top: 2px solid var(--event); opacity: 0.6; }
+.cal-drop {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    z-index: 3;
+    padding: 0.15rem 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text);
+    background: color-mix(in srgb, var(--event) 22%, var(--bg));
+    border: 2px dashed var(--event);
+    border-radius: 5px;
+    pointer-events: none;
+}
+.cal-ghost {
+    position: fixed;
+    z-index: 50;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--event);
+    border-left: 3px solid var(--event);
+    border-radius: 5px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+    pointer-events: none;
+}
+body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.cal-day.no-add { cursor: default; }
+.cal-toolbar .cal-edit[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+/* The two-week block */
+.block-tabs { display: flex; gap: 0.4rem; margin-bottom: 0.6rem; }
+.block-tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.35rem 2rem 0.35rem 0.75rem;
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--text);
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.block-tab .muted { font-size: 0.75rem; color: var(--muted); }
+.block-tab[aria-selected="true"] { background: var(--surface); border-color: var(--accent); }
+.block-tab-count { position: absolute; top: 0.4rem; right: 0.55rem; font-size: 0.75rem; color: var(--muted); }
+.block-box .cal-scroll { max-height: 55vh; min-height: 14rem; }
+.block-box .cal-palette { max-height: calc(55vh + 2.4rem); }
+.block-detail { margin-top: 0.75rem; }
+.block-detail .block-row { margin-bottom: 0; }
+.block-hint { margin: 0; font-size: 0.85rem; }
 .cal-empty { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
 @media (max-width: 640px) {
     .cal-title { flex: 1 1 8rem; min-width: 8rem; }
     /* The block and Add go on a row of their own */
     .cal-toolbar .cal-block { margin-left: 0; }
-    .cal-toolbar .cal-block, .cal-toolbar .cal-add { flex: 1 1 40%; }
+    .cal-toolbar .cal-block, .cal-toolbar .cal-add, .cal-toolbar .cal-edit { flex: 1 1 28%; }
+    /* The courses to drag from, in a strip that scrolls sideways */
+    .cal-palette { flex-direction: row; gap: 0.75rem; max-height: none; overflow-x: auto; overflow-y: hidden; margin-bottom: 0.5rem; padding: 0.5rem; }
+    .cal-palette-help { display: none; }
+    .cal-palette-course { flex: none; max-width: 14rem; }
+    .cal-palette-types { flex-wrap: nowrap; }
+    .cal-palette-item { padding: 0.35rem 0.55rem; }
+    .block-tab { flex: 1; }
+    .block-box .cal-scroll { max-height: 50vh; }
     .cal-due-count { flex: 1 1 100%; order: 1; margin-left: 0; text-align: center; }
     .cal-scroll { max-height: calc(100vh - 16rem); }
 }
@@ -773,10 +874,8 @@ h2 {
 #block-copy:disabled { opacity: 0.5; }
 
 /* The two-week block */
-.block-box { width: min(760px, calc(100% - 2rem)); }
+.block-box { width: min(1040px, calc(100% - 2rem)); }
 .block-help { margin: -0.25rem 0 1rem; font-size: 0.88rem; color: var(--muted); }
-.block-week { margin-bottom: 1rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; }
-.block-week h3 { margin: 0 0 0.6rem; font-size: 0.95rem; }
 .block-row { display: grid; grid-template-columns: 4.5rem minmax(7rem, 1.6fr) 6rem 5.5rem 5.5rem minmax(5rem, 1fr) 2rem; gap: 0.4rem; margin-bottom: 0.4rem; }
 .block-row select, .block-row input {
     min-width: 0;
