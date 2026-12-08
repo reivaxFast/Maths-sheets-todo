@@ -677,6 +677,19 @@ h2 {
 .cal-dayhead strong { font-size: 1.05rem; color: var(--text); }
 .cal-dayhead.today strong { color: var(--accent); }
 .cal-scroll { max-height: calc(100vh - 13rem); min-height: 18rem; overflow-y: auto; }
+/* The days (and due row) at the top of the scrolling part, above the events */
+.cal-top { position: sticky; top: 0; z-index: 4; background: var(--bg); }
+/* The calendar page fits the window: only the calendar scrolls, not the page */
+html:has(body.calendar-open) { overflow: hidden; }
+body.calendar-open { display: flex; flex-direction: column; height: 100vh; height: 100dvh; box-sizing: border-box; }
+body.calendar-open > * { flex: none; }
+body.calendar-open > #calendar-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#calendar-view > * { flex: none; }
+#calendar-view > .cal-grid, #calendar-view > .cal-edit-layout { flex: 1; min-height: 0; }
+#calendar-view .cal-grid { display: flex; flex-direction: column; }
+#calendar-view .cal-grid > .cal-scroll { flex: 1; min-height: 8rem; max-height: none; }
+#calendar-view > .cal-edit-layout { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+#calendar-view > .cal-edit-layout > .cal-palette { align-self: start; max-height: 100%; box-sizing: border-box; }
 .cal-body { position: relative; }
 .cal-times { position: relative; }
 .cal-hour { height: 72px; padding: 0 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; transform: translateY(-0.45rem); }

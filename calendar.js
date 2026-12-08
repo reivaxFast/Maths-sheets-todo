@@ -239,7 +239,9 @@
   function dragScroll() {
     const box = drag.scroller?.isConnected ? drag.scroller.getBoundingClientRect() : null;
     if (box && drag.x >= box.left && drag.x <= box.right) {
-      const step = drag.y < box.top + 36 ? -8 : drag.y > box.bottom - 36 ? 8 : 0;
+      // Below the days and due row, which stay at the top of the scrolling part
+      const top = box.top + (drag.scroller.querySelector('.cal-top')?.offsetHeight || 0);
+      const step = drag.y < top + 36 ? -8 : drag.y > box.bottom - 36 ? 8 : 0;
       if (step) {
         drag.scroller.scrollTop += step;
         dragUpdate();
@@ -602,7 +604,12 @@
       onDrop: dropEvent,
       onEdge: phone.matches ? shiftPhoneDay : null,
     }));
-    grid.append(head, ...(dueRow ? [dueRow] : []), scrollBox);
+    // The days and due row scroll with the hours (so the scrollbar is beside them all and they
+    // line up), staying at the top
+    const top = el('div', 'cal-top');
+    top.append(head, ...(dueRow ? [dueRow] : []));
+    scrollBox.prepend(top);
+    grid.append(scrollBox);
     // In Edit, the courses to drag from: beside the calendar, or above the days on a phone
     if (paletteBox && !phone.matches) {
       const layout = el('div', 'cal-edit-layout');
@@ -1090,7 +1097,10 @@
         renderBlock();
       } : null,
     }));
-    grid.append(head, scrollBox);
+    const top = el('div', 'cal-top');
+    top.append(head);
+    scrollBox.prepend(top);
+    grid.append(scrollBox);
     if (phone.matches) {
       blockWeeks.append(grid);
     } else {
