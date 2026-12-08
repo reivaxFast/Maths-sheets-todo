@@ -35,31 +35,48 @@
   const calendarOn = () => settings.calendar !== 'hide';
   const allEvents = () => courses.flatMap(course => (course.events || []).map(event => ({ course, event })));
   const findEvent = id => allEvents().find(x => x.event.id === id);
-  // Tutorials with the same tutor at the same time are one tutorial, shared by their courses.
+  // Tutorials with the same tutor whose times overlap are one tutorial, shared by their courses.
   // Each course keeps its own event (so it syncs with the course, and has that course's sheet),
   // and they're shown and changed together.
   const tutorKey = course => (course.email || '').trim().toLowerCase() || (course.tutor || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const shareKey = ({ course, event }) => (event.type === 'tutorial' && tutorKey(course)
-    ? `${event.date} ${event.start} ${tutorKey(course)}${event.cancelled ? ' cancelled' : ''}`
-    : event.id);
   const byCourse = (a, b) => a.course.name.localeCompare(b.course.name);
-  // [{ course, event }] in groups: one event each, or the courses' events of a shared tutorial
-  function groupEvents(list) {
-    const groups = new Map();
+  // [{ course, event }] in groups: one event each, or the courses' events of a shared tutorial.
+  // dayOf gives the day an event is on (its date, or a block entry's day).
+  function groupEvents(list, dayOf = x => x.event.date) {
+    const out = [];
+    const buckets = new Map();
     for (const x of list) {
-      const key = shareKey(x);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(x);
+      const tutor = x.event.type === 'tutorial' && tutorKey(x.course);
+      if (!tutor) {
+        out.push([x]);
+        continue;
+      }
+      const key = `${dayOf(x)} ${tutor}${x.event.cancelled ? ' cancelled' : ''}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(x);
     }
-    return [...groups.values()].map(g => g.sort(byCourse));
+    for (const bucket of buckets.values()) {
+      bucket.sort((a, b) => a.event.start.localeCompare(b.event.start));
+      let group = null;
+      let end = '';
+      for (const x of bucket) {
+        if (group && x.event.start < end) {
+          group.push(x);
+          if (x.event.end > end) end = x.event.end;
+        } else {
+          group = [x];
+          end = x.event.end;
+          out.push(group);
+        }
+      }
+    }
+    return out.map(g => g.sort(byCourse));
   }
+  // A group's times: from the earliest start to the latest end
+  const groupStart = g => g.reduce((t, x) => (x.event.start < t ? x.event.start : t), g[0].event.start);
+  const groupEnd = g => g.reduce((t, x) => (x.event.end > t ? x.event.end : t), g[0].event.end);
   // The events shown and changed along with this one
-  function groupOf(id) {
-    const found = findEvent(id);
-    if (!found) return [];
-    const key = shareKey(found);
-    return key === found.event.id ? [found] : allEvents().filter(x => shareKey(x) === key).sort(byCourse);
-  }
+  const groupOf = id => groupEvents(allEvents()).find(g => g.some(x => x.event.id === id)) || [];
 
   // The term and week a date is in (from Settings' term dates), e.g. { term: 'hilary', week: 3 }
   function termWeekOf(iso) {
@@ -300,16 +317,23 @@
           cfg.onEmpty(col.key, Math.min(23, cfg.from + Math.floor(e.offsetY / HOUR_PX)));
         });
       }
+      // Side by side only where they overlap: each run of overlapping items shares the width,
+      // and the rest are full width
       const mine = cfg.items.filter(x => x.col === col.key)
         .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-      const lanes = [];
-      const placed = mine.map(x => {
-        let lane = lanes.findIndex(end => end <= x.start);
-        if (lane < 0) lane = lanes.push('') - 1;
-        lanes[lane] = x.end;
-        return { item: x, lane };
-      });
-      for (const { item, lane } of placed) {
+      const placed = [];
+      let run = null;
+      for (const x of mine) {
+        if (!run || x.start >= run.end) {
+          run = { lanes: [], end: x.end };
+        }
+        let lane = run.lanes.findIndex(end => end <= x.start);
+        if (lane < 0) lane = run.lanes.push('') - 1;
+        run.lanes[lane] = x.end;
+        if (x.end > run.end) run.end = x.end;
+        placed.push({ item: x, lane, run });
+      }
+      for (const { item, lane, run: { lanes } } of placed) {
         const box = el('button', `cal-event type-${item.type}` + (item.cancelled ? ' cancelled' : '') +
           (item.selected ? ' selected' : '') + (cfg.edit ? ' editable' : ''));
         box.type = 'button';
@@ -553,20 +577,21 @@
       cols: shown.map(iso => ({ key: iso, today: iso === today(), now: iso === today() ? clock.getHours() * 60 + clock.getMinutes() : null })),
       items: groupEvents(events.filter(x => shown.includes(x.event.date))).map(group => {
         const { event } = group[0];
-        const end = group.reduce((latest, x) => (x.event.end > latest ? x.event.end : latest), event.end);
+        const start = groupStart(group);
+        const end = groupEnd(group);
         const names = group.map(x => x.course.name).join(' + ');
         const place = group.find(x => x.event.place)?.event.place;
         const sheets = group.flatMap(x => (x.event.sheets || []).map(id => tasks.find(t => t.id === id)).filter(Boolean)
           .map(task => (group.length > 1 ? `${task.sheet} (${x.course.name})` : task.sheet)));
         return {
-          id: event.id, col: event.date, start: event.start, end, type: event.type, cancelled: event.cancelled,
+          id: event.id, col: event.date, start, end, type: event.type, cancelled: event.cancelled,
           lines: [
-            ['span', 'cal-event-time', `${event.start}–${end}`],
+            ['span', 'cal-event-time', `${start}–${end}`],
             ['strong', '', names],
             ['span', '', [TYPES[event.type], place].filter(Boolean).join(' · ')],
             ...(sheets.length ? [['span', 'cal-event-sheets', `Sheet${sheets.length === 1 ? '' : 's'} ${sheets.join(', ')}`]] : []),
           ],
-          title: `${TYPES[event.type]}${group.length > 1 ? ' together' : ''}: ${names}${event.cancelled ? ' (cancelled)' : ''}, ${event.start}–${end}` +
+          title: `${TYPES[event.type]}${group.length > 1 ? ' together' : ''}: ${names}${event.cancelled ? ' (cancelled)' : ''}, ${start}–${end}` +
             (place ? `, ${place}` : ''),
           label: `${TYPES[event.type]} · ${names}`,
         };
@@ -616,6 +641,14 @@
     }
     renderCalendar();
   }
+  // After a drop: a tutorial now overlapping one with the same tutor joins it, all at the times dropped at
+  function lineUp(id, date, start, end) {
+    for (const x of groupOf(id)) {
+      if (x.event.date === date && x.event.start === start && x.event.end === end) continue;
+      Object.assign(x.event, { date, start, end });
+      if (x.event.block) x.event.edited = true;
+    }
+  }
   // Something dropped on the calendar in Edit: a new event, or one moved or made longer or shorter
   function dropEvent(d) {
     if (d.kind === 'new') {
@@ -624,6 +657,7 @@
       const event = { id: 'e' + nextId(), type: d.type, date: d.col, start: d.start, end: d.end };
       (course.events ||= []).push(event);
       lastCourseId = course.id;
+      lineUp(event.id, d.col, d.start, d.end);
       save();
       render();
       showMessage(`Added a ${TYPES[d.type].toLowerCase()} for ${course.name}, ${formatDate(d.col)} ${d.start}–${d.end}. ` +
@@ -650,6 +684,7 @@
       Object.assign(x.event, { date, start: d.start, end: d.end });
       if (x.event.block) x.event.edited = true; // Kept as it is when the block is copied again
     }
+    lineUp(group[0].event.id, date, d.start, d.end);
     save();
     render();
     showMessage(d.kind === 'move'
@@ -803,8 +838,8 @@
       eventCourse.disabled = true;
     }
     eventDate.value = event.date;
-    eventStart.value = lastStart = event.start;
-    eventEnd.value = event.end;
+    eventStart.value = lastStart = group.length > 1 ? groupStart(group) : event.start;
+    eventEnd.value = group.length > 1 ? groupEnd(group) : event.end;
     eventPlace.value = event.place || '';
     eventCancelled.checked = !!event.cancelled;
     eventCancelled.closest('label').hidden = !found;
@@ -1000,17 +1035,24 @@
     scrollBox.append(timeGrid({
       from, to, edit: true,
       cols: shown.map(day => ({ key: `b${day}` })),
-      items: entries.filter(x => shown.includes(x.entry.day)).map(({ course, entry }) => ({
-        id: entry.id, col: `b${entry.day}`, start: entry.start, end: entry.end, type: entry.type,
-        selected: entry.id === blockSelected,
-        lines: [
-          ['span', 'cal-event-time', `${entry.start}–${entry.end}`],
-          ['strong', '', course.name],
-          ['span', '', [TYPES[entry.type], entry.place].filter(Boolean).join(' · ')],
-        ],
-        title: `${TYPES[entry.type]}: ${course.name}, ${DAY_NAMES[entry.day % 7]} ${entry.start}–${entry.end}` + (entry.place ? `, ${entry.place}` : ''),
-        label: `${TYPES[entry.type]} · ${course.name}`,
-      })),
+      items: blockGroups(entries.filter(x => shown.includes(x.entry.day))).map(group => {
+        const entry = group[0].event;
+        const start = groupStart(group);
+        const end = groupEnd(group);
+        const names = group.map(x => x.course.name).join(' + ');
+        const place = group.find(x => x.event.place)?.event.place;
+        return {
+          id: entry.id, col: `b${entry.day}`, start, end, type: entry.type,
+          selected: group.some(x => x.event.id === blockSelected),
+          lines: [
+            ['span', 'cal-event-time', `${start}–${end}`],
+            ['strong', '', names],
+            ['span', '', [TYPES[entry.type], place].filter(Boolean).join(' · ')],
+          ],
+          title: `${TYPES[entry.type]}${group.length > 1 ? ' together' : ''}: ${names}, ${DAY_NAMES[entry.day % 7]} ${start}–${end}` + (place ? `, ${place}` : ''),
+          label: `${TYPES[entry.type]} · ${names}`,
+        };
+      }),
       onOpen: id => {
         blockSelected = id;
         renderBlock();
@@ -1021,12 +1063,15 @@
           addBlockEntry(d.courseId, d.type, day, d.start, d.end);
           return;
         }
-        const found = blockCourses().flatMap(c => c.block || []).find(x => x.id === d.id);
-        if (!found) return;
-        if (d.kind === 'move') found.day = day;
-        found.start = d.start;
-        found.end = d.end;
-        blockSelected = found.id;
+        // A shared tutorial moves as one, and one dropped onto a tutorial with the same tutor joins it
+        const all = blockCourses().flatMap(course => (course.block || []).map(entry => ({ course, entry })));
+        const group = blockGroups(all).find(g => g.some(x => x.event.id === d.id));
+        if (!group) return;
+        const to = { day: d.kind === 'move' ? day : group[0].event.day, start: d.start, end: d.end };
+        for (const x of group) Object.assign(x.event, to);
+        const joined = blockGroups(all).find(g => g.some(x => x.event.id === d.id));
+        for (const x of joined) Object.assign(x.event, to);
+        blockSelected = d.id;
         save();
         renderBlock();
       },
@@ -1049,9 +1094,9 @@
 
     // The one clicked: its course, type, times and place, to change
     const detail = el('div', 'block-detail');
-    const picked = entries.find(x => x.entry.id === blockSelected);
+    const picked = blockGroups(entries).find(g => g.some(x => x.event.id === blockSelected));
     if (picked) {
-      detail.append(blockRow(picked.course, picked.entry));
+      for (const x of picked) detail.append(blockRow(x.course, x.event));
     } else {
       detail.append(el('p', 'muted block-hint', phone.matches
         ? 'Press and hold a lecture, tutorial or class, then drag it onto the day; hold it at the side of the screen to go to the next day. Drag one in the day to move it, or its bottom edge to change how long it is. Tap one to set its place or exact times.'
@@ -1059,11 +1104,16 @@
     }
     blockWeeks.append(detail);
   }
+  // The block's entries ({ course, entry }) in groups, as the calendar groups events
+  const blockGroups = list => groupEvents(list.map(x => ({ course: x.course, event: x.entry })), x => x.event.day);
   function addBlockEntry(courseId, type, day, start, end) {
     const course = courses.find(c => c.id === courseId);
     if (!course) return;
     const entry = { id: 'b' + nextId(), type, day, start, end };
     (course.block ||= []).push(entry);
+    // Onto a tutorial with the same tutor: it joins it, at these times
+    const all = blockCourses().flatMap(c => (c.block || []).map(e => ({ course: c, entry: e })));
+    for (const x of blockGroups(all).find(g => g.some(y => y.event.id === entry.id))) Object.assign(x.event, { day, start, end });
     blockCourseId = courseId;
     blockSelected = entry.id;
     save();
