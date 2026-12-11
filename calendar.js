@@ -464,7 +464,9 @@
     calendarView.innerHTML = '';
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
     const shown = phone.matches ? [days[phoneDay]] : days;
-    const events = allEvents().filter(x => days.includes(x.event.date));
+    // The header's course filter (script.js) applies here too
+    const inFilter = courseId => !filterCourse || courseId === filterCourse;
+    const events = allEvents().filter(x => days.includes(x.event.date) && inFilter(x.course.id));
 
     // Toolbar: ‹ the week › Today … Two-week block, + Add
     const bar = el('div', 'cal-toolbar');
@@ -494,7 +496,7 @@
     add.type = 'button';
     add.addEventListener('click', () => openEvent(null, { date: shown.includes(today()) ? today() : shown[0], start: '10:00' }));
     // How many sheets are due this week
-    const due = tasks.filter(t => days.includes(t.due));
+    const due = tasks.filter(t => days.includes(t.due) && inFilter(t.courseId));
     const submitted = due.filter(t => t.status === 'submitted').length;
     const count = el('div', 'cal-due-count' + (due.length && submitted === due.length ? ' all-in' : ''));
     const when = days.includes(today()) ? 'this week' : tw ? `in ${weekName(tw.week)} week` : 'that week';
@@ -578,7 +580,7 @@
       head.append(h);
     }
     // Sheets due each day, in a row under the days. Clicking one shows it in the worksheets.
-    const deadlines = tasks.filter(t => shown.includes(t.due));
+    const deadlines = tasks.filter(t => shown.includes(t.due) && inFilter(t.courseId));
     let dueRow = null;
     if (deadlines.length) {
       dueRow = el('div', 'cal-due-row');

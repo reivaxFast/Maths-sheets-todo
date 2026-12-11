@@ -2094,14 +2094,17 @@ body.calendar-open #selection-bar { display: none; }
    --------------------------------------------------------------------------------------------- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #header-tools { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; min-width: 0; }
-body.calendar-open #header-tools { display: none; }
 #header-tools #course-filter { max-width: 12rem; }
 #new-sheet-btn { height: 2rem; padding: 0 0.9rem; font-size: 0.9rem; white-space: nowrap; }
 #new-sheet-btn.open { background: var(--accent-hover); }
-/* Desktop app: kept clear of the window buttons at the top right */
+/* Desktop app: the header is the window's title bar, across its whole width (the page below stays
+   in its column): the menu and tabs at the left edge, the tools just left of the window buttons */
 body.frameless header {
-    padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
-        - (var(--window) - min(var(--window), 1200px + 2 * var(--pad-x))) / 2 - var(--pad-x) + 0.75rem));
+    --gutter: calc((var(--window) - min(var(--window), 1200px + 2 * var(--pad-x))) / 2 + var(--pad-x));
+    margin-left: calc(-1 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-left: var(--pad-x);
+    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
 }
 @media (max-width: 640px) {
     #header-tools { margin: 0 0 1rem; flex-wrap: wrap; }

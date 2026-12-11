@@ -2362,6 +2362,10 @@ form.addEventListener('submit', e => {
 // adding, for adding several in a row.
 const newSheetBtn = document.getElementById('new-sheet-btn');
 function setAddForm(open) {
+  // From the calendar, the worksheets come back first
+  if (open && document.body.classList.contains('calendar-open')) {
+    document.querySelector('.view-tab[data-view="worksheets"]').click();
+  }
   form.hidden = !open;
   newSheetBtn.setAttribute('aria-expanded', String(open));
   newSheetBtn.classList.toggle('open', open);
