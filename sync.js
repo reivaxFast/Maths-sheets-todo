@@ -401,7 +401,12 @@ function showSyncStatus() {
       detail = 'Everything is synced.';
     }
   }
-  syncBtn.textContent = text;
+  // The account line at the bottom of the menu: who's signed in, and the sync state under it
+  const who = document.createElement('strong');
+  who.textContent = user ? user.email : 'Not signed in';
+  const state = document.createElement('span');
+  state.textContent = user ? text : 'Sign in to sync your devices';
+  syncBtn.replaceChildren(who, state);
   syncBtn.className = user ? (text === 'Synced' ? 'synced' : text === 'Offline' ? 'offline' : 'syncing') : '';
   syncBtn.title = user ? `Signed in as ${user.email}` : 'Sync your tasks across devices';
   document.getElementById('account-email').textContent = user?.email || '';

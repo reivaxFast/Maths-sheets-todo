@@ -31,6 +31,19 @@
             <button class="view-tab" type="button" role="tab" data-view="worksheets" aria-selected="true">Worksheets</button>
             <button class="view-tab" type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
         </h1>
+        <!-- The worksheets' filters and New sheet, at the right of the header (below it on a phone) -->
+        <div id="header-tools">
+            <div id="filter-bar">
+                <label for="course-filter" class="visually-hidden">Show</label>
+                <select id="course-filter" title="The course whose sheets are shown"></select>
+                <div id="term-choices" class="segmented" role="radiogroup" aria-label="Term" title="The term whose courses and sheets are shown">
+                    <button type="button" role="radio" data-value="michaelmas">Michaelmas</button>
+                    <button type="button" role="radio" data-value="hilary">Hilary</button>
+                    <button type="button" role="radio" data-value="trinity">Trinity</button>
+                </div>
+            </div>
+            <button id="new-sheet-btn" class="primary" type="button" aria-controls="add-form" aria-expanded="false">+ New sheet</button>
+        </div>
         <div id="menu-backdrop"></div>
         <nav id="side-menu" aria-label="Menu">
             <div class="menu-head">
@@ -39,33 +52,29 @@
             </div>
             <div class="actions">
                 <button id="update-btn" type="button" hidden>Update</button>
-                <button id="sync-btn" type="button">Sign in to sync</button>
                 <button id="courses-btn" type="button">Courses</button>
-                <button id="export-btn" type="button">Export</button>
+                <p class="menu-label">Import / Export</p>
                 <button id="import-btn" type="button">Import</button>
+                <button id="export-btn" type="button">Export</button>
                 <input id="import-file" type="file" accept=".todo,.json,application/json" hidden>
                 <button id="settings-btn" type="button">Settings</button>
+            </div>
+            <!-- Who's signed in, and whether everything's synced -->
+            <div class="menu-account">
+                <button id="sync-btn" type="button">Sign in to sync</button>
             </div>
         </nav>
     </header>
     <div id="message" hidden></div>
     <div id="worksheets-view">
-    <form id="add-form">
+    <form id="add-form" hidden>
         <select id="task-course" title="Course" required></select>
         <input id="task-sheet" type="text" inputmode="numeric" placeholder="Sheet no." title="Sheet number" required>
         <input id="task-due" type="date" required>
         <input id="task-time" type="time" title="Submission time" required>
-        <button type="submit">Add</button>
+        <button type="submit" class="primary">Add</button>
+        <button id="add-cancel" type="button" class="quiet" aria-label="Close" title="Close (Esc)">×</button>
     </form>
-    <div id="filter-bar">
-        <label for="course-filter">Show</label>
-        <select id="course-filter"></select>
-        <div id="term-choices" class="segmented" role="radiogroup" aria-label="Term" title="The term whose courses and sheets are shown">
-            <button type="button" role="radio" data-value="michaelmas">Michaelmas</button>
-            <button type="button" role="radio" data-value="hilary">Hilary</button>
-            <button type="button" role="radio" data-value="trinity">Trinity</button>
-        </div>
-    </div>
     <section id="section-pinned" hidden>
         <h2>Pinned <span class="count" id="count-pinned"></span></h2>
         <ul class="task-list" id="list-pinned"></ul>
@@ -276,7 +285,13 @@
                 <h2>Settings</h2>
                 <button id="settings-close" type="button">Close</button>
             </div>
-            <div class="setting">
+            <div class="settings-tabs" role="tablist" aria-label="Settings">
+                <button class="settings-tab" type="button" role="tab" data-tab="general" aria-selected="true">General</button>
+                <button class="settings-tab" type="button" role="tab" data-tab="appearance" aria-selected="false">Appearance</button>
+                <button class="settings-tab" type="button" role="tab" data-tab="calendar" aria-selected="false">Calendar</button>
+                <button class="settings-tab" type="button" role="tab" data-tab="claude" aria-selected="false">Claude</button>
+            </div>
+            <div class="setting" data-tab="general">
                 <div class="setting-text">
                     <strong>Your name</strong>
                     <span class="muted">Fills in {FirstName}, {LastName}, {FirstInitial} and {LastInitial} in courses' submission file names and in email text. Initials come from your names unless you type your own.</span>
@@ -288,7 +303,7 @@
                     <input id="last-initial" type="text" maxlength="10" placeholder="Initial" aria-label="Last name initial" autocomplete="off">
                 </div>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="general">
                 <div class="setting-text">
                     <strong>Term dates</strong>
                     <span class="muted">The Sunday of 1st week in each term. Sheets then show their week (Wk 3), and the term shown changes by itself from 0th week of the next term.</span>
@@ -300,7 +315,7 @@
                 </div>
                 <p id="term-dates-problem" class="setting-problem" role="alert" hidden></p>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="appearance">
                 <div class="setting-text">
                     <strong id="theme-label">Theme</strong>
                     <span class="muted">Match device is light or dark, whichever your device is set to.</span>
@@ -312,7 +327,7 @@
                     <button type="button" role="radio" data-value="classic">Classic</button>
                 </div>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="appearance">
                 <div class="setting-text">
                     <strong id="sheets-label">PDF colours</strong>
                     <span class="muted">Light opens PDFs as they are. With the others, you choose which files to recolour. Match device is dark when your device is. The files themselves aren't changed.</span>
@@ -348,7 +363,7 @@
                 </div>
                 <p id="sheet-colours-problem" class="setting-problem" role="alert" hidden></p>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="calendar">
                 <div class="setting-text">
                     <strong id="reminder-label">Deadline reminders</strong>
                     <span class="muted">A notification this long before a deadline, for work you haven't marked as submitted.</span>
@@ -373,7 +388,7 @@
                 <p id="reminder-problem" class="setting-problem" role="alert" hidden></p>
                 <button id="reminder-allow" class="export-choice" type="button" hidden>Allow notifications on this device</button>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="claude">
                 <div class="setting-text">
                     <strong id="claude-label">Ask Claude</strong>
                     <span class="muted">The Ask Claude button on each task. Hiding it keeps your key and conversations. Claude stays in the menu, to connect it.</span>
@@ -383,7 +398,7 @@
                     <button type="button" role="radio" data-value="hide">Hide</button>
                 </div>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="claude">
                 <div class="setting-text">
                     <strong id="auto-count-label">Count questions automatically</strong>
                     <span class="muted">When Claude is connected, Claude Haiku counts the questions on each sheet with a problem sheet attached, for the ones you have and new ones as you add them. Each sheet costs well under a cent. Submitted sheets are skipped.</span>
@@ -393,7 +408,7 @@
                     <button type="button" role="radio" data-value="on">On</button>
                 </div>
             </div>
-            <div class="setting">
+            <div class="setting" data-tab="calendar">
                 <div class="setting-text">
                     <strong id="calendar-label">Calendar</strong>
                     <span class="muted">The Calendar tab, and the tags it puts on sheets (lectures covered, tutorials). Hiding it keeps your lectures, tutorials and classes.</span>
@@ -403,7 +418,7 @@
                     <button type="button" role="radio" data-value="hide">Hide</button>
                 </div>
             </div>
-            <div class="setting email-template">
+            <div class="setting email-template" data-tab="general">
                 <div class="setting-text">
                     <strong>Email template</strong>
                     <span class="muted">What Draft email writes. Add {FirstName} {LastName} at the end to sign off with your name. Courses with their own email text keep it.</span>

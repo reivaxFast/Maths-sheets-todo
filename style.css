@@ -262,13 +262,7 @@ body.menu-open #menu-backdrop { opacity: 1; visibility: visible; }
 .menu-title { font-size: 1.2rem; font-weight: 700; }
 /* Term, beside the course filter */
 /* At the right, so it stays put when the course filter's width changes with the term's courses */
-#term-choices { box-sizing: border-box; height: 2rem; margin-left: auto; padding: 2px; flex-wrap: nowrap; }
-/* On a phone it gets a row of its own, above the course filter */
-@media (max-width: 480px) {
-    #filter-bar { flex-wrap: wrap; }
-    #term-choices { order: -1; flex: 1 1 100%; display: flex; }
-    #term-choices button { flex: 1; }
-}
+#term-choices { box-sizing: border-box; height: 2rem; padding: 2px; flex-wrap: nowrap; }
 #term-choices button { justify-content: center; padding: 0 0.65rem; font-size: 0.85rem; }
 .term-tag { font-weight: 400; color: var(--muted); }
 #menu-close {
@@ -484,7 +478,6 @@ section {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin: -0.5rem 0 1rem;
     font-size: 0.9rem;
     color: var(--muted);
 }
@@ -752,16 +745,12 @@ body.calendar-open > #calendar-view { flex: 1; min-height: 0; display: flex; fle
 /* How many sheets are due this week */
 .cal-due-count {
     margin-left: auto;
-    padding: 0.35rem 0.75rem;
+    padding: 0 0.5rem;
     font-size: 0.85rem;
     color: var(--text-2);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
 }
 .cal-due-count strong { color: var(--strong); }
-.cal-due-count.all-in { border-color: var(--ok); color: var(--ok-text); }
-.cal-toolbar .cal-due-count + .cal-block { margin-left: 0; }
+.cal-due-count.all-in { color: var(--ok-text); }
 /* Sheets due each day, under the days */
 .cal-due-row { display: grid; grid-template-columns: 3.2rem repeat(var(--days), minmax(0, 1fr)); border-bottom: 1px solid var(--border); }
 .cal-due-label { padding: 0.3rem 0.4rem; font-size: 0.72rem; color: var(--muted); text-align: right; }
@@ -903,9 +892,8 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cal-empty { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
 @media (max-width: 640px) {
     .cal-title { flex: 1 1 8rem; min-width: 8rem; }
-    /* The block and Add go on a row of their own */
-    .cal-toolbar .cal-block { margin-left: 0; }
-    .cal-toolbar .cal-block, .cal-toolbar .cal-add, .cal-toolbar .cal-edit { flex: 1 1 28%; }
+    /* Add gets the rest of the row under the week */
+    .cal-toolbar .cal-add { flex: 1 1 auto; }
     /* The courses to drag from, in a strip that scrolls sideways */
     .cal-palette { flex-direction: row; gap: 0.75rem; max-height: none; overflow-x: auto; overflow-y: hidden; margin-bottom: 0.5rem; padding: 0.5rem; }
     .cal-palette-help { display: none; }
@@ -1253,18 +1241,33 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     gap: 0.25rem;
     flex-shrink: 0;
 }
-.opt {
-    padding: 0.3rem 0.6rem;
+/* A sheet's status: one button, coloured by the status, that opens a menu of them */
+.status-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
     font-size: 0.8rem;
     background: transparent;
     color: var(--text-2);
     border: 1px solid var(--border);
     border-radius: 999px;
+    white-space: nowrap;
 }
-.opt:hover { border-color: var(--muted); }
-.opt-mostly.active { background: var(--warn); border-color: var(--warn); color: var(--on-bright); }
-.opt-complete.active { background: var(--ok); border-color: var(--ok); color: var(--on-bright); }
-.opt-submitted.active { background: var(--info); border-color: var(--info); color: var(--on-bright); }
+.status-btn::after { content: '▾'; font-size: 0.7em; opacity: 0.7; }
+.status-btn:hover { border-color: var(--muted); color: var(--strong); }
+.status-btn.opt-mostly { background: var(--warn); border-color: var(--warn); color: var(--on-bright); }
+.status-btn.opt-complete { background: var(--ok); border-color: var(--ok); color: var(--on-bright); }
+.status-btn.opt-submitted { background: var(--info); border-color: var(--info); color: var(--on-bright); }
+.status-btn[class*="opt-"]:hover { filter: brightness(1.08); }
+/* In the menu: a dot of each status's colour, and a tick by the current one */
+#file-menu button[data-colour] { display: flex; align-items: center; gap: 0.55rem; padding-right: 2rem; position: relative; }
+#file-menu button[data-colour]::before { content: ''; width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; border: 1.5px solid var(--muted); box-sizing: border-box; }
+#file-menu button[data-colour="mostly"]::before { background: var(--warn); border-color: var(--warn); }
+#file-menu button[data-colour="complete"]::before { background: var(--ok); border-color: var(--ok); }
+#file-menu button[data-colour="submitted"]::before { background: var(--info); border-color: var(--info); }
+#file-menu button[aria-checked="true"]::after { content: '✓'; position: absolute; right: 0.75rem; color: var(--accent); }
+#file-menu button[aria-checked="true"] { font-weight: 600; }
 
 .delete {
     padding: 0 0.5rem;
@@ -1303,10 +1306,9 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
         gap: 0.6rem;
         padding: 0.75rem;
     }
-    /* The delete button sits beside the title, and the status buttons get a row of their own */
+    /* The status button sits beside the title */
     .info { flex: 1 1 0; }
-    .options { flex: 1 1 100%; order: 1; }
-    .opt { flex: 1; padding: 0.45rem 0.3rem; }
+    .options { align-self: flex-start; }
     .pdf button { padding: 0.35rem 0.6rem; font-size: 0.85rem; }
     .pdf-link { max-width: 100%; }
 
@@ -2085,3 +2087,144 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 
 /* The bar for ticked sheets belongs to the worksheets */
 body.calendar-open #selection-bar { display: none; }
+
+/* ---------------------------------------------------------------------------------------------
+   Header: the worksheets' filters and + New sheet at the right (under the header on a phone,
+   script.js). The add form opens below from + New sheet.
+   --------------------------------------------------------------------------------------------- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#header-tools { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; min-width: 0; }
+body.calendar-open #header-tools { display: none; }
+#header-tools #course-filter { max-width: 12rem; }
+#new-sheet-btn { height: 2rem; padding: 0 0.9rem; font-size: 0.9rem; white-space: nowrap; }
+#new-sheet-btn.open { background: var(--accent-hover); }
+/* Desktop app: kept clear of the window buttons at the top right */
+body.frameless header {
+    padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+        - (var(--window) - min(var(--window), 1200px + 2 * var(--pad-x))) / 2 - var(--pad-x) + 0.75rem));
+}
+@media (max-width: 640px) {
+    #header-tools { margin: 0 0 1rem; flex-wrap: wrap; }
+    #header-tools #filter-bar { flex: 1 1 100%; flex-wrap: wrap; }
+    #term-choices { flex: 1 1 100%; display: flex; order: -1; }
+    #term-choices button { flex: 1; }
+    #header-tools #course-filter { flex: 1; max-width: none; }
+    #new-sheet-btn { flex: 1 1 100%; height: 2.4rem; }
+}
+#add-form { margin: 0 0 1.25rem; padding: 0.75rem; background: var(--surface); border-radius: 10px; animation: fade-in 0.15s ease; }
+#add-form[hidden] { display: none; }
+#add-cancel { padding: 0 0.6rem; font-size: 1.3rem; line-height: 1; }
+
+/* Side menu: Courses and Claude, Import / Export, Settings; the account at the bottom */
+.menu-label { margin: 0.7rem 0 0.1rem; padding: 0 0.85rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.menu-account { margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--soft); }
+.menu-account #sync-btn {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 0.55rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    text-align: left;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+.menu-account #sync-btn:hover { background: var(--surface); border-color: var(--border); }
+.menu-account #sync-btn::before { content: ''; grid-row: span 2; width: 0.55rem; height: 0.55rem; margin: 0; border-radius: 50%; background: var(--border); }
+.menu-account #sync-btn strong { font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-account #sync-btn span { font-size: 0.8rem; color: var(--muted); }
+
+/* Settings: a tab for each group */
+.settings-tabs { display: flex; gap: 0.25rem; margin: -0.25rem 0 1rem; border-bottom: 1px solid var(--soft); }
+.settings-tab {
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+    font-size: 0.92rem;
+    background: none;
+    color: var(--muted);
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+}
+.settings-tab:hover { color: var(--text-2); }
+.settings-tab[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--accent); font-weight: 600; }
+.setting.off-tab { display: none; }
+@media (max-width: 480px) {
+    .settings-tabs { overflow-x: auto; }
+    .settings-tab { flex: none; padding: 0.5rem 0.6rem; }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Buttons: two kinds. Filled orange for the main action of a place (Add, + New sheet, Draft
+   email, + Add in the calendar), and quiet outlined ones for the rest.
+   --------------------------------------------------------------------------------------------- */
+.primary, #add-form button[type="submit"], .cal-toolbar .cal-add, #draft-email-btn, .actions #update-btn {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    font-weight: 600;
+}
+.primary:hover, #add-form button[type="submit"]:hover, .cal-toolbar .cal-add:hover, #draft-email-btn:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+.quiet, .export-choice, .sync-box button.secondary, #selection-bar button.secondary, .cal-toolbar button:not(.cal-add),
+#courses-close, #sync-close, #settings-close, #export-close, #page-close,
+#questions-close, #move-close, #event-close, #block-close, #due-close {
+    background: transparent;
+    color: var(--text-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+.quiet:hover, .export-choice:hover, .sync-box button.secondary:hover, #selection-bar button.secondary:hover,
+.cal-toolbar button:not(.cal-add):hover,
+#courses-close:hover, #sync-close:hover, #settings-close:hover, #export-close:hover, #page-close:hover,
+#questions-close:hover, #move-close:hover, #event-close:hover, #block-close:hover, #due-close:hover {
+    border-color: var(--muted);
+    color: var(--strong);
+}
+.cal-toolbar .cal-edit[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.cal-toolbar .cal-more { width: 2.2rem; padding: 0.3rem 0; font-size: 1.1rem; line-height: 1; letter-spacing: 0.05em; }
+
+/* ---------------------------------------------------------------------------------------------
+   Fewer boxes: sheets are rows with a line between them, shaded when hovered or picked; their
+   status shows in the status button and a thin bar at the left.
+   --------------------------------------------------------------------------------------------- */
+.task {
+    margin: 0;
+    padding: 0.7rem 0.75rem;
+    background: transparent;
+    border-left: 3px solid transparent;
+    border-radius: 0;
+    border-bottom: 1px solid var(--soft);
+}
+.task-list > .task:first-child { border-top: 1px solid var(--soft); }
+.task:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.task.status-mostly { border-left-color: var(--warn); }
+.task.status-complete { background: transparent; border-left-color: var(--ok); }
+.task.status-complete:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.task.status-submitted { border-left-color: var(--info); }
+.task.selected { background: var(--selected); outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.task-list > .empty { padding: 0.7rem 0.75rem; border-top: 1px solid var(--soft); border-bottom: 1px solid var(--soft); }
+#add-form input, #add-form select { border-color: transparent; background: var(--bg); }
+#course-filter { border-color: transparent; }
+/* Room under the header for the list */
+#worksheets-view { padding-top: 0.75rem; }
+body.frameless #worksheets-view { padding-top: 0.25rem; }
+
+/* Settings and the export choices: rows with a line between them, not boxes */
+.setting { margin: 0; padding: 1rem 0.1rem; border: none; border-bottom: 1px solid var(--soft); border-radius: 0; }
+.setting:last-of-type, .settings-box .setting:has(+ .app-version) { border-bottom: none; }
+#add-form #add-cancel { background: transparent; color: var(--text-2); border: 1px solid var(--border); border-radius: 8px; }
+#add-form #add-cancel:hover { border-color: var(--muted); color: var(--strong); }
+
+/* Phone: the status button at the top right of its row, and the title kept clear of it, so the
+   PDFs under the title have the row's whole width */
+@media (max-width: 640px) {
+    .task { position: relative; }
+    .task .options { position: absolute; top: 0.65rem; right: 0.75rem; }
+    .task .info > :first-child { padding-right: 8.5rem; }
+}

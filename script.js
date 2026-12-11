@@ -532,6 +532,28 @@ reminderAmount.addEventListener('blur', () => (reminderAmount.value = settings.r
 reminderUnit.addEventListener('change', pickReminderTime);
 
 document.getElementById('app-version').textContent = typeof APP_VERSION === 'string' ? `Version ${APP_VERSION}` : '';
+
+// Settings' tabs: General, Appearance, Calendar, Claude
+const settingsTabs = [...settingsModal.querySelectorAll('.settings-tab')];
+function showSettingsTab(name, smooth) {
+  const change = () => {
+    for (const tab of settingsTabs) tab.setAttribute('aria-selected', String(tab.dataset.tab === name));
+    for (const row of settingsModal.querySelectorAll('.setting[data-tab]')) row.classList.toggle('off-tab', row.dataset.tab !== name);
+  };
+  if (smooth) resizeSmoothly(change);
+  else change();
+}
+showSettingsTab('general');
+for (const tab of settingsTabs) {
+  tab.addEventListener('click', () => showSettingsTab(tab.dataset.tab, true));
+  tab.addEventListener('keydown', e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = settingsTabs[(settingsTabs.indexOf(tab) + step + settingsTabs.length) % settingsTabs.length];
+    next.focus();
+    next.click();
+  });
+}
 const closeSettings = () => (settingsModal.hidden = true);
 document.getElementById('settings-btn').addEventListener('click', () => {
   showSettings();
@@ -1679,21 +1701,31 @@ function render() {
     if (task.problemName && window.ClaudeTutor) pdf.append(ClaudeTutor.taskButton(task));
     info.append(pdf);
 
+    // Its status, as one button that opens a menu of them
     const options = document.createElement('div');
     options.className = 'options';
-    for (const s of STATUSES) {
-      const btn = document.createElement('button');
-      btn.textContent = s.label;
-      btn.className = 'opt opt-' + s.id + (task.status === s.id ? ' active' : '');
-      // Clicking the active option again clears it
-      btn.addEventListener('click', () => {
-        task.status = task.status === s.id ? null : s.id;
-        save();
-        render();
-        if (task.status === 'submitted') showMessage(`✓ ${taskTitle(task)} submitted`);
-      });
-      options.append(btn);
-    }
+    const current = STATUSES.find(s => s.id === task.status);
+    const statusBtn = document.createElement('button');
+    statusBtn.type = 'button';
+    statusBtn.className = 'status-btn' + (current ? ' opt-' + current.id : '');
+    statusBtn.textContent = current ? current.label : 'Not started';
+    statusBtn.title = 'Change its status';
+    statusBtn.setAttribute('aria-label', `Status: ${current ? current.label : 'Not started'}`);
+    statusBtn.setAttribute('aria-haspopup', 'menu');
+    statusBtn.addEventListener('click', () => openMenuBelow(statusBtn,
+      [{ id: null, label: 'Not started' }, ...STATUSES].map(s => ({
+        label: s.label,
+        colour: s.id || 'none',
+        checked: (task.status || null) === s.id,
+        run: () => {
+          if ((task.status || null) === s.id) return;
+          task.status = s.id;
+          save();
+          render();
+          if (task.status === 'submitted') showMessage(`✓ ${taskTitle(task)} submitted`);
+        },
+      }))));
+    options.append(statusBtn);
 
     // Deleting is in the selection bar: tick the task, then Delete
     li.append(info, options);
@@ -1829,20 +1861,33 @@ fileMenu.setAttribute('role', 'menu');
 fileMenu.hidden = true;
 document.body.append(fileMenu);
 let fileMenuFor = null; // The file button it was opened from
+let fileMenuClosed = { view: null, at: 0 }; // So clicking its button again closes it, not reopens it
 
 function closeFileMenu() {
+  if (fileMenuFor) fileMenuClosed = { view: fileMenuFor, at: Date.now() };
   fileMenu.hidden = true;
   fileMenuFor = null;
 }
 
-function openFileMenu(view, x, y, items) {
+// A menu under a button (the status of a sheet, the calendar's ⋯): clicking the button again closes it
+function openMenuBelow(button, items) {
+  if (fileMenuClosed.view === button && Date.now() - fileMenuClosed.at < 400) return;
+  const box = button.getBoundingClientRect();
+  openFileMenu(button, box.right, box.bottom + 4, items, true);
+}
+
+// Items: { label, run, danger, checked (a ✓ beside it), colour (a dot, e.g. 'mostly') }
+// alignRight: x is where its right edge goes (under the right end of a button)
+function openFileMenu(view, x, y, items, alignRight) {
   if (fileMenuFor === view) return; // A long press can also send its own right-click
   fileMenuFor = view;
-  fileMenu.replaceChildren(...items.map(({ label, danger, run }) => {
+  fileMenu.replaceChildren(...items.map(({ label, danger, run, checked, colour }) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.setAttribute('role', 'menuitem');
+    b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
+    if (checked !== undefined) b.setAttribute('aria-checked', String(checked));
     b.textContent = label;
+    if (colour) b.dataset.colour = colour;
     b.classList.toggle('danger', !!danger);
     b.addEventListener('click', () => {
       closeFileMenu();
@@ -1855,10 +1900,11 @@ function openFileMenu(view, x, y, items) {
   Object.assign(fileMenu.style, { left: '100px', top: '100px' });
   const box = fileMenu.getBoundingClientRect();
   const scale = box.left / 100 || 1;
+  if (alignRight) x -= box.width;
   const fit = (at, size, room) => Math.max(4, Math.min(at, room - size - 4)) / scale + 'px';
   fileMenu.style.left = fit(x, box.width, document.documentElement.getBoundingClientRect().width);
   fileMenu.style.top = fit(y, box.height, innerHeight);
-  fileMenu.firstChild.focus({ preventScroll: true });
+  (fileMenu.querySelector('[aria-checked="true"]') || fileMenu.firstChild).focus({ preventScroll: true });
 }
 
 // `remove` is left out for files that can't be deleted from here (course notes)
@@ -2311,6 +2357,36 @@ form.addEventListener('submit', e => {
   suggestSheet();
   sheetInput.focus();
 });
+
+// + New sheet opens the add form under the header; × or Esc closes it. It stays open after
+// adding, for adding several in a row.
+const newSheetBtn = document.getElementById('new-sheet-btn');
+function setAddForm(open) {
+  form.hidden = !open;
+  newSheetBtn.setAttribute('aria-expanded', String(open));
+  newSheetBtn.classList.toggle('open', open);
+  if (open) (courseSelect.value ? sheetInput : courseSelect).focus();
+}
+newSheetBtn.addEventListener('click', () => setAddForm(form.hidden));
+document.getElementById('add-cancel').addEventListener('click', () => {
+  setAddForm(false);
+  newSheetBtn.focus();
+});
+form.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  e.stopPropagation();
+  setAddForm(false);
+  newSheetBtn.focus();
+});
+// On a phone the filters and New sheet sit under the header, above the list
+const headerTools = document.getElementById('header-tools');
+const narrow = matchMedia('(max-width: 640px)');
+const placeHeaderTools = () => {
+  if (narrow.matches) form.before(headerTools);
+  else document.querySelector('header h1').after(headerTools);
+};
+placeHeaderTools();
+narrow.addEventListener('change', placeHeaderTools);
 
 // Changing when a sheet is due: its due date, on the task, opens this
 const dueModal = document.getElementById('due-modal');

@@ -490,10 +490,6 @@
       renderCalendar();
     });
     const blockTerm = tw?.term || settings.term;
-    const block = el('button', 'cal-block', `${TERM_NAMES[blockTerm]} block`);
-    block.type = 'button';
-    block.title = `Set up two weeks of lectures, tutorials and classes, and copy them across 1st–8th week of ${TERM_NAMES[blockTerm]} term`;
-    block.addEventListener('click', () => openBlock(blockTerm));
     const add = el('button', 'cal-add', '+ Add');
     add.type = 'button';
     add.addEventListener('click', () => openEvent(null, { date: shown.includes(today()) ? today() : shown[0], start: '10:00' }));
@@ -506,15 +502,31 @@
       el('span', '', ` sheet${due.length === 1 ? '' : 's'} due ${when}` + (submitted ? `, ${submitted} submitted` : '')));
     count.title = due.map(t => `${taskTitle(t)}: ${formatDate(t.due)}${t.time ? ', ' + formatTime(t.time) : ''}` +
       (t.status === 'submitted' ? ' (submitted)' : '')).join('\n') || 'No sheets due';
-    const edit = el('button', 'cal-edit', editMode ? 'Done' : 'Edit');
-    edit.type = 'button';
-    edit.setAttribute('aria-pressed', String(editMode));
-    edit.title = editMode ? 'Stop editing' : 'Drag lectures, tutorials and classes in, and move or resize them';
-    edit.addEventListener('click', () => {
-      editMode = !editMode;
+    // Edit and the two-week block are in the ⋯ menu; while editing, Done shows beside it
+    const done = el('button', 'cal-edit', 'Done');
+    done.type = 'button';
+    done.setAttribute('aria-pressed', 'true');
+    done.title = 'Stop editing';
+    done.addEventListener('click', () => {
+      editMode = false;
       renderCalendar();
     });
-    bar.append(prev, title, next, todayBtn, count, edit, block, add);
+    const more = el('button', 'cal-more', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', 'More');
+    more.setAttribute('aria-haspopup', 'menu');
+    more.title = 'Edit, and the two-week block';
+    more.addEventListener('click', () => openMenuBelow(more, [
+      {
+        label: editMode ? 'Stop editing' : 'Edit by dragging',
+        run: () => {
+          editMode = !editMode;
+          renderCalendar();
+        },
+      },
+      { label: `${TERM_NAMES[blockTerm]} two-week block…`, run: () => openBlock(blockTerm) },
+    ]));
+    bar.append(prev, title, next, todayBtn, count, ...(editMode ? [done] : []), more, add);
     calendarView.append(bar);
     // The courses of the week's term (or all of them, if it has none)
     let paletteBox = null;

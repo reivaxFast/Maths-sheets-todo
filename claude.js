@@ -630,7 +630,7 @@
   // Header button
   const headerBtn = button('✦ Claude', null, () => openConnect(), 'Connect Claude to ask questions about worksheets and find their pages in the notes');
   headerBtn.id = 'claude-btn';
-  document.querySelector('header .actions').prepend(headerBtn);
+  document.getElementById('courses-btn').after(headerBtn);
   function updateHeader() {
     headerBtn.textContent = apiKey() ? '✦ Claude ✓' : '✦ Claude';
   }
