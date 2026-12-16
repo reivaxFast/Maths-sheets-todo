@@ -166,7 +166,8 @@ body.frameless header {
     -webkit-app-region: drag;
 }
 body.frameless header h1 { margin: 0; line-height: 2.4rem; }
-body.frameless header button, body.frameless #side-menu, body.frameless #menu-backdrop { -webkit-app-region: no-drag; }
+/* Everything you can click in the header takes clicks, rather than moving the window */
+body.frameless header :is(button, select, input, label, a), body.frameless #side-menu, body.frameless #menu-backdrop { -webkit-app-region: no-drag; }
 /* Beside the page on a wide window: the rest of the top bar */
 body.frameless::before {
     content: '';
