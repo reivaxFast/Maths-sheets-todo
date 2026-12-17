@@ -2,8 +2,9 @@
 // the course's lecture notes, plus the submission and marked work if ticked, and answers
 // questions from them.
 //
-// - Uses the user's own Anthropic API key, kept only on this device (localStorage). It isn't
-//   synced or exported. Requests go straight from the app to the Anthropic API.
+// - Uses the user's own Anthropic API key, kept in localStorage and, when signed in, synced to
+//   their other devices with the model picked (sync.js). It isn't exported. Requests go straight
+//   from the app to the Anthropic API.
 // - Cost: reading is what's billed, so long lecture notes are cut down to the pages that match
 //   the worksheet and the first question (or all pages, or a range the user types). Each set of
 //   notes' text is extracted on this device once (pdf.js) and searched locally; the chosen
@@ -52,6 +53,7 @@
 
   const KEY_STORAGE = 'claudeApiKey';
   const MODEL_STORAGE = 'claudeModel';
+  const CHANGED_STORAGE = 'claudeChangedAt'; // When the key or model was last changed, so the newest wins in sync
   const FILES_STORAGE = 'claudeFiles'; // { owner, files: { [materialId]: { fileId, size } } }
   const CHAT_PREFIX = 'claudeChat:'; // + task id: { model, docs: [{ key, pages }], messages }
   const CACHE = { type: 'ephemeral', ttl: '1h' };
@@ -99,6 +101,11 @@
   };
 
   const apiKey = () => store.get(KEY_STORAGE);
+  // After the key or model is changed here: sent to the other devices (sync.js)
+  const changed = () => {
+    store.set(CHANGED_STORAGE, String(Date.now()));
+    window.pushClaude?.();
+  };
   const defaultModel = () => (MODELS[store.get(MODEL_STORAGE)] ? store.get(MODEL_STORAGE) : DEFAULT_MODEL);
   const mb = bytes => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
   const dollars = n => (n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`);
@@ -554,7 +561,7 @@
       'It uses your own Anthropic API key, from the ' +
       '<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, ' +
       'and questions are billed to that account. Each answer shows roughly what it cost.';
-    const privacy = el('p', 'muted', 'The key stays on this device only: it isn\'t synced or included in exports. ' +
+    const privacy = el('p', 'muted', 'When you\'re signed in, the key is synced to your other devices through your account. It isn\'t included in exports. ' +
       'Your PDFs are sent to Anthropic when you ask a question.');
 
     const form = el('form', 'claude-key-form');
@@ -571,6 +578,7 @@
     const disconnect = button('Disconnect', 'secondary danger', () => {
       store.set(KEY_STORAGE, null);
       store.set(FILES_STORAGE, null);
+      changed();
       input.value = '';
       modal.refresh();
       updateHeader();
@@ -590,6 +598,7 @@
         // Free, and fails if the key is wrong. (The models endpoint would be the obvious
         // check, but it doesn't allow web pages to read its error responses.)
         await client().messages.countTokens({ model: defaultModel(), messages: [{ role: 'user', content: 'Hi' }] });
+        changed();
         input.value = '';
         modal.refresh();
         updateHeader();
@@ -707,6 +716,7 @@
     modelSelect.addEventListener('change', () => {
       model = modelSelect.value;
       store.set(MODEL_STORAGE, model);
+      changed();
     });
     modelRow.append(el('span', null, 'Model'), modelSelect);
     materials.append(modelRow);
@@ -1068,6 +1078,20 @@ Count the top-level questions: 1, 2, 3 and so on, across every section of the sh
     const usd = costOf(final.usage, FIND_MODEL);
     return { count, usd, cost: dollars(usd) };
   }
+
+  // The key and model as synced (sync.js): { key, model, changedAt }, and taking them from another device
+  window.claudeAccount = {
+    // A key added before syncing counts as changed at 1, so a device with none still takes it
+    get: () => ({ key: apiKey(), model: store.get(MODEL_STORAGE), changedAt: Number(store.get(CHANGED_STORAGE)) || (apiKey() ? 1 : 0) }),
+    use({ key, model, changedAt }) {
+      store.set(KEY_STORAGE, typeof key === 'string' && key ? key : null);
+      store.set(MODEL_STORAGE, typeof model === 'string' && MODELS[model] ? model : null);
+      store.set(CHANGED_STORAGE, String(changedAt));
+      updateHeader();
+      if (connectModal && !connectModal.hidden) connectModal.refresh();
+      render(); // The Ask Claude buttons
+    },
+  };
 
   // Called by script.js for each task with a worksheet
   window.ClaudeTutor = {

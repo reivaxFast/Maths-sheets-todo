@@ -313,6 +313,27 @@ async function pullSettings() {
   const remoteAt = typeof remote?.changedAt === 'number' ? remote.changedAt : -1;
   if (remoteAt > settings.changedAt) useSettings(remote);
   else if (remoteAt < settings.changedAt || !remote) pushSettings();
+  pullClaude(data.user?.user_metadata?.claude);
+}
+
+// The Claude API key and model (claude.js) are kept in the account the same way, beside the
+// settings, so a key added on one device works on the others
+let claudeTimer;
+function pushClaude() {
+  if (!user || !window.claudeAccount) return;
+  clearTimeout(claudeTimer);
+  claudeTimer = setTimeout(async () => {
+    const { error } = await cloud.auth.updateUser({ data: { claude: window.claudeAccount.get() } });
+    if (!error) channel?.send({ type: 'broadcast', event: 'settings', payload: {} });
+  }, 800);
+}
+function pullClaude(remote) {
+  if (!window.claudeAccount) return;
+  const local = window.claudeAccount.get();
+  const remoteAt = typeof remote?.changedAt === 'number' ? remote.changedAt : -1;
+  if (remoteAt > local.changedAt) window.claudeAccount.use(remote);
+  // Sent when changed here since, or when the account has none yet and this device has a key
+  else if (remoteAt < local.changedAt || (!remote && local.key)) pushClaude();
 }
 
 function startSync(session) {
