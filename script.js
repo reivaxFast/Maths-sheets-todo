@@ -617,8 +617,14 @@ document.getElementById('settings-close').addEventListener('click', closeSetting
 settingsModal.addEventListener('click', e => e.target === settingsModal && closeSettings());
 document.addEventListener('keydown', e => e.key === 'Escape' && !settingsModal.hidden && closeSettings());
 
-// Which app each kind of PDF opens in (desktop app): kept on this computer only, as the apps are
-// this computer's. { [kind]: 'browser' | 'system' | 'ask' | an app id from window.files.pdfApps }
+// The website, rather than the desktop app (which has a title bar to set) or the Android app.
+// All three have window.files: the website's comes from web.js.
+const onWebsite = () => !window.titleBar && !window.Capacitor?.isNativePlatform();
+
+// Which app each kind of PDF opens in: kept on this device only, as the apps are this device's.
+// { [kind]: 'browser' | 'system' | 'ask' | an app id from window.files.pdfApps }
+// 'browser' is the default: the browser (desktop, website) or the default PDF app (Android).
+// 'ask' is Windows' or Android's list of apps, or the share sheet (website, e.g. on an iPad).
 const OPEN_WITH_STORAGE = 'openWith';
 const openWithChoices = (() => {
   try {
@@ -627,7 +633,8 @@ const openWithChoices = (() => {
     return {};
   }
 })();
-const openWithFor = kind => (window.files?.pdfApps && openWithChoices[kind]) || 'browser';
+const canChooseApp = () => !!(window.files?.pdfApps || window.files?.openWithChooser);
+const openWithFor = kind => (canChooseApp() && openWithChoices[kind]) || 'browser';
 // Found when the app starts, as Windows takes a few seconds to list them
 const pdfAppsList = window.files?.pdfApps ? window.files.pdfApps().catch(() => []) : Promise.resolve([]);
 const OPEN_WITH_FIXED = [
@@ -635,15 +642,24 @@ const OPEN_WITH_FIXED = [
   { id: 'system', name: "Windows' default PDF app" },
 ];
 
+// The choices on this device
+async function openWithOptions() {
+  if (window.files?.pdfApps) return [...OPEN_WITH_FIXED, ...await pdfAppsList, { id: 'ask', name: 'Ask each time' }];
+  if (onWebsite()) return [{ id: 'browser', name: 'This browser' }, { id: 'ask', name: 'Another app, e.g. Notability (share sheet)' }];
+  return [{ id: 'browser', name: 'Default PDF app' }, { id: 'ask', name: 'Ask each time' }];
+}
+
 async function showOpenWithSetting() {
   const box = document.getElementById('open-with-setting');
-  if (!window.files?.pdfApps) return;
+  if (!canChooseApp()) return;
   box.hidden = false;
-  const apps = await pdfAppsList;
+  // The details about Windows apps are for the desktop app
+  document.getElementById('open-with-desktop').hidden = !window.files.pdfApps;
+  const choices = await openWithOptions();
   for (const select of box.querySelectorAll('select')) {
     const kind = select.dataset.kind;
     const current = openWithFor(kind);
-    const options = [...OPEN_WITH_FIXED, ...apps, { id: 'ask', name: 'Ask each time' }];
+    const options = [...choices];
     // Picked before, but not installed any more: shown, so the setting isn't silently different
     if (!options.some(o => o.id === current)) options.push({ id: current, name: 'An app that\'s no longer installed' });
     select.replaceChildren(...options.map(o => new Option(o.name, o.id)));
@@ -1220,7 +1236,9 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
     // In the app: saved to a temp file and opened in the default browser
     // (the browser's PDF viewer opens at `page`; Android's don't take one)
     const result = await window.files.openPdf(name, await blob.arrayBuffer(), page, isPdfName(name) ? appId : undefined);
-    if (!result.ok) showMessage(appId && appId !== 'browser' ? `Couldn't open ${name} in that app.` : "Couldn't open that PDF in your browser.", true);
+    // Website: the share sheet needs a fresh tap if getting the PDF ready took a while
+    if (result.needsTap) showMessage(`${name} is ready.`, false, { label: 'Choose an app…', fn: result.needsTap }, 60);
+    else if (!result.ok) showMessage(appId && appId !== 'browser' ? `Couldn't open ${name} in that app.` : "Couldn't open that PDF in your browser.", true);
   } else {
     // Running in a plain browser (e.g. testing): open in a new tab
     window.open(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })) + (page > 1 ? `#page=${page}` : ''));
@@ -3812,10 +3830,6 @@ window.updates?.onProgress(percent => {
 });
 window.addEventListener('online', checkForUpdate);
 setInterval(checkForUpdate, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
-
-// The website, rather than the desktop app (which has a title bar to set) or the Android app.
-// All three have window.files: the website's comes from web.js.
-const onWebsite = () => !window.titleBar && !window.Capacitor?.isNativePlatform();
 
 // Website only: asks the browser to keep what's saved here (it may otherwise clear it when space
 // runs low, PDFs included). If it won't, and nothing is syncing, a reminder to back up comes

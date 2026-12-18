@@ -48,9 +48,24 @@ if (!window.files && !window.Capacitor?.isNativePlatform()) {
   };
 
   window.files = {
+    // PDFs can go to another app (e.g. Notability on an iPad) through the share sheet
+    openWithChooser: canShareFiles,
     // Opens in a new tab, where the browser's own PDF viewer shows it
-    // at `page`, if given (the browser's viewer reads it from the end of the link)
-    async openPdf(name, data, page) {
+    // at `page`, if given (the browser's viewer reads it from the end of the link).
+    // appId 'ask': the share sheet instead, to pick an app. The browser only opens it straight
+    // after a tap, so if getting the PDF ready took too long, `needsTap` opens it from another.
+    async openPdf(name, data, page, appId) {
+      if (appId === 'ask' && canShareFiles) {
+        const files = [new File([data], name, { type: 'application/pdf' })];
+        const share = () => navigator.share({ files });
+        try {
+          await share();
+          return { ok: true };
+        } catch (e) {
+          if (shareCancelled(e)) return { ok: true };
+          if (e?.name === 'NotAllowedError') return { ok: false, needsTap: () => share().catch(() => {}) };
+        }
+      }
       // A named file rather than a plain blob, so passing it on from the viewer (e.g. to
       // Notability on an iPad) can keep the sheet's name
       const url = URL.createObjectURL(new File([data], name, { type: 'application/pdf' })) + (page > 1 ? `#page=${page}` : '');
