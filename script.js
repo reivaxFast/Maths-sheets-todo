@@ -698,20 +698,6 @@ async function writingCopy(task, blob) {
   }
 }
 
-// On an iPad or phone (the website), the sheet goes to an app such as Notability through the
-// share sheet. That has to start from a tap, and making the copy takes a moment, so it waits on
-// a button. Returns true if it's offered.
-async function offerToShare(name, blob) {
-  if (!onWebsite() || !matchMedia('(pointer: coarse)').matches || !navigator.canShare) return false;
-  const file = new File([blob], name, { type: 'application/pdf' });
-  if (!navigator.canShare({ files: [file] })) return false;
-  showMessage(`${name} is ready to write on.`, false, {
-    label: 'Open in Notability…',
-    fn: () => navigator.share({ files: [file] }).catch(() => {}),
-  }, 60);
-  return true;
-}
-
 // Claude Haiku finds where the questions and parts start, and they're saved on the task (synced,
 // so other devices use them too)
 async function findSplitsWithClaude(task, button) {
@@ -1167,7 +1153,6 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
       blob = copy;
       name = unsafeFileChars(`${taskTitle(task)}.pdf`);
       writing = true;
-      if (await offerToShare(name, blob)) return;
     }
   }
   const colours = !writing && isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
