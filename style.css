@@ -245,8 +245,11 @@ body:has(#update-btn:not([hidden])) #menu-btn::after {
     flex-direction: column;
     gap: 1rem;
     overflow-y: auto;
-    padding: max(1rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 1rem
-        max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    /* Clear of iPadOS's status bar and window controls, and the blur along their edge, as the
+       page is (the insets are 0 elsewhere) */
+    padding: max(1rem, calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 1rem)) 1rem
+        max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
+        max(1rem, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
     background: var(--bg);
     border-right: 1px solid var(--border);
     box-shadow: 6px 0 24px rgba(0, 0, 0, 0.3);
