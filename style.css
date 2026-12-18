@@ -1915,8 +1915,8 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .setting-text .muted { color: var(--muted); font-size: 0.88rem; }
 /* Which files open in the chosen colours */
 .dark-files { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
-.dark-files label { padding: 0.4rem 0; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: var(--text-2); font-size: 0.9rem; }
-.dark-files input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.dark-files label, .colours-here { padding: 0.4rem 0; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: var(--text-2); font-size: 0.9rem; }
+.dark-files input, .colours-here input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* Colours for recoloured PDFs */
 .sheet-colours { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .colour-pick { display: flex; align-items: center; gap: 0.45rem; cursor: pointer; color: var(--text-2); font-size: 0.9rem; }

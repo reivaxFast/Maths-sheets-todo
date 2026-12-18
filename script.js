@@ -89,11 +89,39 @@ function settingsFrom(saved) {
   if (typeof s.changedAt !== 'number') s.changedAt = 0; // When last changed, so the newest wins in sync
   return s;
 }
+// PDF colours can be kept to this device (Settings), so each device can have its own. Then
+// localColours is { own, synced }: this device's colours, and the account's, which this device
+// sends on unchanged when it syncs, so its own never reach the other devices.
+const PDF_COLOUR_KEYS = ['sheets', 'sheetBg', 'sheetText', 'darkFiles'];
+const LOCAL_COLOURS_STORAGE = 'pdfColoursHere';
+const pickColours = s => Object.fromEntries(PDF_COLOUR_KEYS.filter(k => s[k] !== undefined).map(k => [k, structuredClone(s[k])]));
+// Copies colours over, including taking away ones `from` doesn't have (e.g. no custom colours)
+function putColours(to, from) {
+  for (const k of PDF_COLOUR_KEYS) {
+    if (from[k] === undefined) delete to[k];
+    else to[k] = structuredClone(from[k]);
+  }
+  return to;
+}
+let localColours = null;
+try {
+  localColours = JSON.parse(localStorage.getItem(LOCAL_COLOURS_STORAGE));
+} catch {}
+const storeLocalColours = () => {
+  try {
+    if (localColours) localStorage.setItem(LOCAL_COLOURS_STORAGE, JSON.stringify(localColours));
+    else localStorage.removeItem(LOCAL_COLOURS_STORAGE);
+  } catch {}
+};
+// The settings as sent to the account (sync.js)
+const settingsForSync = () => (localColours ? putColours({ ...settings }, localColours.synced) : { ...settings });
+
 let settings = {};
 try {
   settings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE));
 } catch {}
 settings = settingsFrom(settings);
+if (localColours) putColours(settings, localColours.own);
 // The colours recoloured PDFs open in (Settings)
 const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 const DEFAULT_SHEET_COLOURS = { bg: '#191919', text: '#e6e6e6' };
@@ -181,6 +209,10 @@ const storeSettings = () => {
 // After a change here: kept on this device and sent to the account (sync.js)
 function saveSettings() {
   settings.changedAt = Date.now();
+  if (localColours) {
+    localColours.own = pickColours(settings);
+    storeLocalColours();
+  }
   storeSettings();
   if (typeof pushSettings === 'function') pushSettings();
 }
@@ -188,6 +220,12 @@ function saveSettings() {
 function useSettings(remote) {
   const before = settings;
   settings = settingsFrom(remote);
+  // Kept to this device: the account's colours are noted, and this device's stay
+  if (localColours) {
+    localColours.synced = pickColours(settings);
+    putColours(settings, localColours.own);
+    storeLocalColours();
+  }
   storeSettings();
   applyTheme();
   applyClaude();
@@ -243,12 +281,27 @@ function resizeSmoothly(change) {
 }
 
 const darkFiles = settingsModal.querySelector('.dark-files');
+// "Only on this device": ticked, the colours picked here stay here. Unticked again, this device
+// goes back to the colours the other devices use.
+const coloursHere = document.getElementById('pdf-colours-here');
+coloursHere.addEventListener('change', () => {
+  if (coloursHere.checked) {
+    localColours = { own: pickColours(settings), synced: pickColours(settings) };
+  } else if (localColours) {
+    putColours(settings, localColours.synced);
+    localColours = null;
+    storeSettings();
+  }
+  storeLocalColours();
+  resizeSmoothly(() => showSettings(true));
+});
 function showSettings(slide = false) {
   for (const group of settingGroups) {
     for (const b of group.querySelectorAll('button')) {
       b.setAttribute('aria-checked', String(b.dataset.value === settings[group.dataset.setting]));
     }
   }
+  coloursHere.checked = !!localColours;
   darkFiles.hidden = settings.sheets === 'light';
   for (const box of darkFiles.querySelectorAll('input')) box.checked = settings.darkFiles.includes(box.value);
   // The colour pickers are for Custom; the preview shows any choice that changes the colours

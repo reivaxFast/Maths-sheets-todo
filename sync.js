@@ -300,7 +300,7 @@ function pushSettings() {
   if (!user) return;
   clearTimeout(settingsTimer); // Colour pickers change many times a second while dragged
   settingsTimer = setTimeout(async () => {
-    const sent = { ...settings };
+    const sent = settingsForSync(); // Without PDF colours kept to this device (script.js)
     const { error } = await cloud.auth.updateUser({ data: { settings: sent } });
     if (!error) channel?.send({ type: 'broadcast', event: 'settings', payload: {} });
   }, 800);
