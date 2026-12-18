@@ -1013,9 +1013,9 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     white-space: nowrap;
 }
 /* Term dates (Settings) */
-.term-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.6rem; }
-.term-dates label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--text-2); }
-.term-dates input {
+.term-dates, .open-with-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.6rem; }
+.term-dates label, .open-with-fields label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--text-2); }
+.term-dates input, .open-with-fields select {
     padding: 0.4rem;
     font: inherit;
     background: var(--surface);

@@ -564,6 +564,64 @@ document.getElementById('settings-close').addEventListener('click', closeSetting
 settingsModal.addEventListener('click', e => e.target === settingsModal && closeSettings());
 document.addEventListener('keydown', e => e.key === 'Escape' && !settingsModal.hidden && closeSettings());
 
+// Which app each kind of PDF opens in (desktop app): kept on this computer only, as the apps are
+// this computer's. { [kind]: 'browser' | 'system' | 'ask' | an app id from window.files.pdfApps }
+const OPEN_WITH_STORAGE = 'openWith';
+const openWithChoices = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_WITH_STORAGE)) || {};
+  } catch {
+    return {};
+  }
+})();
+const openWithFor = kind => (window.files?.pdfApps && openWithChoices[kind]) || 'browser';
+// Found when the app starts, as Windows takes a few seconds to list them
+const pdfAppsList = window.files?.pdfApps ? window.files.pdfApps().catch(() => []) : Promise.resolve([]);
+const OPEN_WITH_FIXED = [
+  { id: 'browser', name: 'Default browser' },
+  { id: 'system', name: "Windows' default PDF app" },
+];
+
+async function showOpenWithSetting() {
+  const box = document.getElementById('open-with-setting');
+  if (!window.files?.pdfApps) return;
+  box.hidden = false;
+  const apps = await pdfAppsList;
+  for (const select of box.querySelectorAll('select')) {
+    const kind = select.dataset.kind;
+    const current = openWithFor(kind);
+    const options = [...OPEN_WITH_FIXED, ...apps, { id: 'ask', name: 'Ask each time' }];
+    // Picked before, but not installed any more: shown, so the setting isn't silently different
+    if (!options.some(o => o.id === current)) options.push({ id: current, name: 'An app that\'s no longer installed' });
+    select.replaceChildren(...options.map(o => new Option(o.name, o.id)));
+    select.value = current;
+  }
+}
+for (const select of document.querySelectorAll('#open-with-setting select')) {
+  select.addEventListener('change', () => {
+    openWithChoices[select.dataset.kind] = select.value;
+    try {
+      localStorage.setItem(OPEN_WITH_STORAGE, JSON.stringify(openWithChoices));
+    } catch {}
+  });
+}
+showOpenWithSetting();
+
+// A file's Open with menu: the apps to open it in this once (desktop), or Android's own list
+async function openWithMenu(view, x, y, key, name, kind, page) {
+  if (!window.files?.pdfApps) {
+    openPdf(key, name, kind, page, 'ask');
+    return;
+  }
+  const apps = await pdfAppsList;
+  const current = openWithFor(kind);
+  openFileMenu(view, x, y, [...OPEN_WITH_FIXED, ...apps].map(app => ({
+    label: app.name,
+    checked: app.id === current,
+    run: () => openPdf(key, name, kind, page, app.id),
+  })).concat({ label: 'Another app…', run: () => openPdf(key, name, kind, page, 'ask') }));
+}
+
 // Side menu: the ☰ button beside the title opens it. Picking anything in it closes it.
 const menuBtn = document.getElementById('menu-btn');
 const sideMenu = document.getElementById('side-menu');
@@ -960,7 +1018,7 @@ function showCodeFile(name, text) {
 }
 
 // `file`: which of DARK_FILES it is, for the colours it opens in. `page`: the page to open at.
-async function openPdf(key, name, file, page) {
+async function openPdf(key, name, file, page, appId = openWithFor(file)) {
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
@@ -986,8 +1044,8 @@ async function openPdf(key, name, file, page) {
   if (window.files) {
     // In the app: saved to a temp file and opened in the default browser
     // (the browser's PDF viewer opens at `page`; Android's don't take one)
-    const result = await window.files.openPdf(name, await blob.arrayBuffer(), page);
-    if (!result.ok) showMessage("Couldn't open that PDF in your browser.", true);
+    const result = await window.files.openPdf(name, await blob.arrayBuffer(), page, isPdfName(name) ? appId : undefined);
+    if (!result.ok) showMessage(appId && appId !== 'browser' ? `Couldn't open ${name} in that app.` : "Couldn't open that PDF in your browser.", true);
   } else {
     // Running in a plain browser (e.g. testing): open in a new tab
     window.open(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })) + (page > 1 ? `#page=${page}` : ''));
@@ -1634,7 +1692,7 @@ function render() {
           : `💻 ${kind.display} · ${fileExt(name).toUpperCase()}`;
         view.addEventListener('click', () => openPdf(kind.key(task.id), name, kindId));
         pdf.append(view);
-        addFileMenu(view, kind.key(task.id), name, () => removeTaskFile(task, kind));
+        addFileMenu(view, kind.key(task.id), name, () => removeTaskFile(task, kind), kindId);
       } else if (!kind.afterSubmit || task.status === 'submitted') {
         const attach = document.createElement('button');
         attach.className = 'pdf-attach';
@@ -1666,7 +1724,7 @@ function render() {
       // Opens at the page picked, or else the first page the sheet covers
       const page = task.notesPages?.[file.id] || Number(ranges.match(/\d+/)?.[0]) || undefined;
       view.addEventListener('click', () => openPdf(noteKey(taskCourse, file), file.name, 'notes', page));
-      addFileMenu(view, noteKey(taskCourse, file), file.name);
+      addFileMenu(view, noteKey(taskCourse, file), file.name, null, 'notes', page);
       pdf.append(view);
       // The page these notes open at from this task. Not on Android, whose PDF viewers can't be
       // told a page to open at (tested: Google's ignores one set in the file).
@@ -1940,9 +1998,12 @@ function openFileMenu(view, x, y, items, alignRight) {
 
 // `remove` is left out for files that can't be deleted from here (course notes)
 const LONG_PRESS_MS = 500;
-function addFileMenu(view, key, name, remove) {
-  view.title += `\nRight-click to save${remove ? ' or delete' : ''}`;
+// `kind` (one of DARK_FILES) and `page` are what clicking the file opens it with, for Open with
+function addFileMenu(view, key, name, remove, kind, page) {
+  const canOpenWith = kind && isPdfName(name) && (window.files?.pdfApps || window.files?.openWithChooser);
+  view.title += `\nRight-click to ${canOpenWith ? 'open in another app, ' : ''}save${remove ? ' or delete' : ''}`;
   const open = (x, y) => openFileMenu(view, x, y, [
+    ...(canOpenWith ? [{ label: 'Open with…', run: () => openWithMenu(view, x, y, key, name, kind, page) }] : []),
     { label: window.files?.sharePdf ? 'Save or share' : 'Save', run: () => savePdfCopy(key, name) },
     ...(remove ? [{ label: 'Delete', danger: true, run: remove }] : []),
   ]);
@@ -2929,10 +2990,10 @@ function renderCourses() {
       const view = document.createElement('button');
       view.type = 'button';
       view.className = 'pdf-link';
-      view.title = `Course notes: ${file.name} (opens in your browser)`;
+      view.title = `Course notes: ${file.name}`;
       view.textContent = `📚 ${file.name}`;
       view.addEventListener('click', () => openPdf(noteKey(course, file), file.name, 'notes'));
-      addFileMenu(view, noteKey(course, file), file.name);
+      addFileMenu(view, noteKey(course, file), file.name, null, 'notes');
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'pdf-remove';

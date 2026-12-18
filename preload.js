@@ -1,7 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('files', {
-    openPdf: (name, data, page) => ipcRenderer.invoke('open-pdf', name, data, page),
+    openPdf: (name, data, page, appId) => ipcRenderer.invoke('open-pdf', name, data, page, appId),
+    // The apps Windows offers for PDFs ([{ id, name }]), to pick from in Settings and Open with
+    pdfApps: () => ipcRenderer.invoke('pdf-apps'),
     onImportFile: callback => ipcRenderer.on('import-file', (event, file) => callback(file)),
     openEmailDraft: eml => ipcRenderer.invoke('open-email-draft', eml),
     claudeUpload: upload => ipcRenderer.invoke('claude-upload', upload),

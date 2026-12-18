@@ -13,7 +13,8 @@ function regQuery(key, value) {
         const args = value ? ['query', key, '/v', value] : ['query', key, '/ve'];
         execFile('reg', args, { windowsHide: true }, (err, stdout) => {
             const match = !err && stdout.match(/REG_(?:EXPAND_)?SZ\s+(.*)/);
-            resolve(match ? match[1].trim() : null);
+            const data = match && match[1].trim();
+            resolve(data && data !== '(value not set)' ? data : null);
         });
     });
 }
@@ -50,21 +51,176 @@ async function openInBrowser(url, fragment = '') {
     await shell.openExternal(url);
 }
 
-// The browser can't read the app's own storage, so the PDF is written to a temp file first
-ipcMain.handle('open-pdf', async (event, name, data, page) => {
+// The other apps can't read the app's own storage, so the PDF is written to a temp file first.
+// `appId` picks what opens it (Settings, or Open with in a file's menu):
+// - 'browser' (or none): the default web browser, whose PDF viewer opens at `page`
+// - 'system': whichever app Windows opens PDFs with
+// - 'ask': Windows' own "How do you want to open this file?" list
+// - one of the ids from pdf-apps below
+ipcMain.handle('open-pdf', async (event, name, data, page, appId) => {
     try {
         const safeName = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file.pdf';
         // A fresh folder each time so two PDFs with the same name don't overwrite each other
         const dir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'todo-pdf-'));
         const file = path.join(dir, safeName);
         await fs.promises.writeFile(file, Buffer.from(data));
+        const atPage = Number.isInteger(page) && page > 1 ? page : 0;
+        const isPdf = /\.pdf$/i.test(safeName);
+        if (isPdf && process.platform === 'win32' && appId && appId !== 'browser') {
+            if (appId === 'system') return { ok: !(await shell.openPath(file)) };
+            if (appId === 'ask') return { ok: await launch('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', file]) };
+            const chosen = (await pdfApps()).find(a => a.id === appId);
+            if (chosen) return { ok: await openWith(chosen, file, atPage) };
+            // Uninstalled since it was picked: the browser, as before there was a choice
+        }
         // The browser's PDF viewer opens at the page given at the end of the link
-        await openInBrowser(pathToFileURL(file).href, Number.isInteger(page) && page > 1 ? `#page=${page}` : '');
+        await openInBrowser(pathToFileURL(file).href, atPage ? `#page=${atPage}` : '');
         return { ok: true };
     } catch {
         return { ok: false };
     }
 });
+
+function launch(exe, args) {
+    return new Promise(resolve => {
+        const child = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false });
+        child.on('error', () => resolve(false));
+        child.on('spawn', () => {
+            child.unref();
+            resolve(true);
+        });
+    });
+}
+
+// The values in a registry key: [{ name, data }]
+function regValues(key) {
+    return new Promise(resolve => {
+        execFile('reg', ['query', key], { windowsHide: true }, (err, stdout) => {
+            if (err) return resolve([]);
+            resolve([...stdout.matchAll(/^ {4}(.+?) {4}REG_\w+(?: {4}(.*))?$/gm)]
+                .map(m => ({ name: m[1].trim(), data: (m[2] || '').trim() })));
+        });
+    });
+}
+
+// Runs a PowerShell script, giving its output (or '' if it failed)
+function powershell(script) {
+    return new Promise(resolve => {
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+            { windowsHide: true, timeout: 20000 }, (err, stdout) => resolve(err ? '' : stdout));
+    });
+}
+
+// The apps Windows offers for PDFs, as [{ id, name, exe?, args?, aumid? }]: desktop apps have a
+// command line, Store apps (e.g. Samsung Notes) an app id. Found once per run, as it takes a
+// moment. This app itself, which Windows may list after opening PDFs with it, is left out.
+let pdfAppsFound = null;
+function pdfApps() {
+    if (process.platform !== 'win32') return Promise.resolve([]);
+    pdfAppsFound ||= findPdfApps().catch(() => []);
+    return pdfAppsFound;
+}
+async function findPdfApps() {
+    const exts = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf';
+    const progIds = new Set([
+        await regQuery(`${exts}\\UserChoiceLatest\\ProgId`, 'ProgId'),
+        await regQuery(`${exts}\\UserChoice`, 'ProgId'),
+        ...(await regValues('HKCR\\.pdf\\OpenWithProgids')).map(v => v.name),
+        ...(await regValues(`${exts}\\OpenWithProgids`)).map(v => v.name),
+    ].filter(Boolean));
+    const found = [];
+    for (const progId of progIds) {
+        const command = await regQuery(`HKCR\\${progId}\\shell\\open\\command`);
+        const aumid = await regQuery(`HKCR\\${progId}\\Application`, 'AppUserModelID');
+        let name = await regQuery(`HKCR\\${progId}\\Application`, 'ApplicationName');
+        if (name?.startsWith('@')) name = null; // A resource string: named from the Start menu below
+        const [exe, ...args] = command ? splitCommand(command) : [];
+        if (exe) found.push({ id: progId, name, exe, args });
+        else if (aumid) found.push({ id: progId, name, aumid });
+    }
+    // Apps PDFs were opened with through "Open with", by their program file
+    const recent = (await regValues(`${exts}\\OpenWithList`)).filter(v => /\.exe$/i.test(v.data)).map(v => v.data);
+    for (const program of recent) {
+        const command = await regQuery(`HKCR\\Applications\\${program}\\shell\\open\\command`);
+        const [exe, ...args] = command ? splitCommand(command) : [];
+        if (exe) found.push({ id: `app:${program}`, name: null, exe, args });
+    }
+    // One entry per program, leaving out this app (and its old name)
+    const own = new Set([path.basename(process.execPath), 'Worksheets.exe', 'Todo.exe', 'electron.exe'].map(n => n.toLowerCase()));
+    const apps = [];
+    for (const a of found) {
+        if (a.exe && own.has(path.basename(a.exe).toLowerCase())) continue;
+        if (apps.some(b => (a.exe && b.exe?.toLowerCase() === a.exe.toLowerCase()) || (a.aumid && b.aumid === a.aumid))) continue;
+        apps.push(a);
+    }
+    // Names: Store apps from the Start menu, desktop apps from their program file's description
+    const unnamed = apps.filter(a => !a.name);
+    if (unnamed.length) {
+        const quote = s => `'${s.replace(/'/g, "''")}'`;
+        const out = await powershell([
+            '$ErrorActionPreference = "SilentlyContinue"',
+            '$start = @{}; Get-StartApps | ForEach-Object { $start[$_.AppID] = $_.Name }',
+            ...unnamed.map((a, i) => a.aumid
+                ? `"${i}|" + $start[${quote(a.aumid)}]`
+                : `"${i}|" + (Get-Item ${quote(a.exe)}).VersionInfo.FileDescription`),
+        ].join('; '));
+        for (const [, i, name] of out.matchAll(/^(\d+)\|(.*)$/gm)) {
+            if (name.trim()) unnamed[i].name = name.trim();
+        }
+    }
+    for (const a of apps) a.name ||= a.exe ? path.basename(a.exe, '.exe') : a.id;
+    return apps;
+}
+
+const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi)\.exe$/i;
+// Opens a file in a chosen app, at `page` where the app can be told one
+async function openWith(chosen, file, page) {
+    if (chosen.aumid) return openInStoreApp(chosen.aumid, file);
+    const program = path.basename(chosen.exe);
+    // Browsers open a file link, which can say the page
+    const target = BROWSERS.test(program) ? pathToFileURL(file).href + (page ? `#page=${page}` : '') : file;
+    let args = chosen.args.some(a => a.includes('%1'))
+        ? chosen.args.map(a => a.replace(/%[1L]/g, target))
+        : [...chosen.args, target];
+    if (page && /^(Acrobat|AcroRd32)\.exe$/i.test(program)) args = ['/A', `page=${page}`, ...args];
+    if (page && /^SumatraPDF/i.test(program)) args = ['-page', String(page), ...args];
+    return launch(chosen.exe, args);
+}
+
+// Store apps have no program to run: Windows is asked to open the file with the app
+function openInStoreApp(aumid, file) {
+    const quote = s => `'${s.replace(/'/g, "''")}'`;
+    return powershell(`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class StoreApp {
+    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IApplicationActivationManager {
+        int ActivateApplication(string appUserModelId, string arguments, int options, out uint processId);
+        int ActivateForFile(string appUserModelId, IntPtr itemArray, string verb, out uint processId);
+    }
+    [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class ApplicationActivationManager {}
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr bindContext, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr item);
+    [DllImport("shell32.dll", PreserveSig = false)]
+    static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr array);
+    public static void Open(string aumid, string file) {
+        IntPtr item, array;
+        SHCreateItemFromParsingName(file, IntPtr.Zero, new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), out item);
+        SHCreateShellItemArrayFromShellItem(item, new Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), out array);
+        uint pid;
+        int hr = ((IApplicationActivationManager)new ApplicationActivationManager()).ActivateForFile(aumid, array, "open", out pid);
+        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+    }
+}
+'@
+[StoreApp]::Open(${quote(aumid)}, ${quote(file)})
+'opened'`).then(out => out.includes('opened'));
+}
+
+ipcMain.handle('pdf-apps', async () => (await pdfApps()).map(({ id, name }) => ({ id, name })));
 
 // True if .eml files are set to open in Outlook (classic, or the new Outlook app), which open
 // a draft with an X-Unsent header as a new message. With no app chosen yet, Windows would ask

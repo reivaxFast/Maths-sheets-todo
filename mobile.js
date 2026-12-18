@@ -55,11 +55,13 @@ if (window.Capacitor?.isNativePlatform()) {
   window.files = {
     // PDF viewers can't be told a page to open at, so notes don't get a page button
     noOpenAtPage: true,
-    // Opens the PDF in whichever PDF viewer is installed
-    async openPdf(name, data) {
+    // Opens the PDF in whichever PDF viewer is installed, or with appId 'ask' (Open with in a
+    // file's menu) in the one picked from Android's list
+    openWithChooser: true,
+    async openPdf(name, data, page, appId) {
       try {
         const uri = await writeCacheFile(name, arrayBufferToBase64(data));
-        await FileOpener.open({ filePath: uri, contentType: fileMime(name) });
+        await FileOpener.open({ filePath: uri, contentType: fileMime(name), openWithDefault: appId !== 'ask' });
         return { ok: true };
       } catch {
         return { ok: false };
