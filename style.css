@@ -127,7 +127,9 @@ body {
     background: var(--bg);
     color: var(--text);
     --pad-x: 2rem;
-    padding: 2rem var(--pad-x);
+    /* Added to the Home Screen, iPadOS draws the page under its status bar and window controls,
+       which it blurs, so the top keeps clear of them (env() is 0 everywhere else) */
+    padding: max(2rem, calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 1rem)) var(--pad-x) 2rem;
     box-sizing: border-box;
     /* Wide enough on large screens for a task's PDFs and Ask Claude to fit on one line */
     --window: calc(100vw / var(--zoom, 1)); /* The website zooms the page (web.js) */
@@ -1043,6 +1045,8 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     z-index: 20;
 }
 .modal[hidden] { display: none; }
+/* Clear of iPadOS's status bar and window controls, as the page is (0 elsewhere) */
+.modal { box-sizing: border-box; padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
 .modal-box {
     width: min(720px, calc(100% - 2rem));
     max-height: calc(100% - 4rem);
@@ -1292,7 +1296,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     body {
         /* The Android app draws under the status and navigation bars, so it keeps clear of them */
         --pad-x: 1rem;
-        padding: max(1rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) var(--pad-x)
+        padding: max(1rem, calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 0.5rem)) var(--pad-x)
             max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
     header { margin-bottom: 1rem; }
