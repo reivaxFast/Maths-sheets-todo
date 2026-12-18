@@ -21,6 +21,7 @@
     "start": "electron .",
     "dist": "electron-builder --win --publish never",
     "build:web": "node scripts/build-web.js",
+    "test": "electron tests/run.js",
     "android": "node scripts/build-web.js --android && cap sync android",
     "build:vendor": "node scripts/build-vendor.js",
     "version": "node scripts/write-version.js && git add version.js"

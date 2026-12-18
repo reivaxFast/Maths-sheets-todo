@@ -1345,10 +1345,11 @@ function describeSheets(groups, withCourses = groups.length > 1) {
 function fillTemplate(template, course, groups, combined = false) {
   const { first, surname } = tutorNames(course.tutor);
   const single = groups.length === 1;
+  // A course without a tutor's name (it's optional) reads "Dear Tutor,"
   const values = {
-    tutorfirstname: first,
-    tutorsurname: surname,
-    tutorname: course.tutor,
+    tutorfirstname: first || 'Tutor',
+    tutorsurname: surname || 'Tutor',
+    tutorname: course.tutor || 'Tutor',
     course: joinList(groups.map(g => g.course.name)),
     // With several courses each sheet number needs its course, so these match {SheetLabel}
     sheets: single ? joinSheets(groups[0].sheets) : describeSheets(groups),
@@ -1595,6 +1596,17 @@ function render() {
     due.textContent = 'Due ' + formatDate(task.due) + (task.time ? ', ' + formatTime(task.time) : '');
     due.addEventListener('click', () => openDue(task));
     head.append(title, due);
+    // How soon, until it's submitted: "Overdue", "Today", "Tomorrow", "In 3 days" (up to a week)
+    if (task.status !== 'submitted') {
+      const days = daysBetween(today(), task.due);
+      const soon = dueKey(task) < nowKey() ? 'Overdue' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days <= 7 ? `In ${days} days` : '';
+      if (soon) {
+        const tag = document.createElement('span');
+        tag.className = 'due-soon' + (soon === 'Overdue' ? ' late' : days <= 1 ? ' near' : '');
+        tag.textContent = soon;
+        head.append(tag);
+      }
+    }
     const week = termWeek(task);
     if (week !== null) {
       const label = document.createElement('span');
@@ -1739,9 +1751,28 @@ function render() {
       const li = document.createElement('li');
       li.className = 'empty';
       li.textContent = filterCourse ? 'Nothing here for this course.' : `Nothing here for ${TERM_NAMES[settings.term]} term.`;
+      if (section === 'submitted') li.textContent = 'Sheets you submit move here.';
       document.getElementById('list-' + section).append(li);
     }
   }
+  // Getting started: a course comes first (it has the tutor, notes and calendar), then its sheets
+  const firstStep = !filterCourse && counts.incomplete === 0 && counts.submitted === 0 &&
+    document.querySelector('#list-incomplete .empty');
+  if (firstStep) {
+    const noCourses = termCourses().length === 0;
+    firstStep.className = 'empty first-step';
+    const text = document.createElement('p');
+    text.textContent = noCourses
+      ? `Start by adding a course for ${TERM_NAMES[settings.term]} term: its name, and if you like its tutor, lecture notes and calendar.`
+      : `No sheets for ${TERM_NAMES[settings.term]} term yet. Add one when it's set.`;
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'primary';
+    go.textContent = noCourses ? (courses.length ? 'Add a course' : 'Add your first course') : '+ New sheet';
+    go.addEventListener('click', () => (noCourses ? openCourses(false) : setAddForm(true)));
+    firstStep.replaceChildren(text, go);
+  }
+  document.getElementById('section-submitted').hidden = !!firstStep && termCourses().length === 0;
 
   courseOptions(courseSelect, courseSelect.value, true);
   window.Calendar?.render();
@@ -2035,7 +2066,7 @@ function renderSelection() {
   const plan = planEmail(picked);
   // Pinning doesn't need a tutor, so a problem with emailing only stops the email buttons
   selectionText.textContent = plan.problem ||
-    `${picked.length} selected · ${joinList(plan.groups.map(g => g.course.name))} · to ${plan.course.tutor}`;
+    `${picked.length} selected · ${joinList(plan.groups.map(g => g.course.name))} · to ${plan.course.tutor || plan.course.email}`;
   selectionBar.classList.toggle('problem', !!plan.problem);
   draftBtn.disabled = !!plan.problem;
   // Merging needs one course, since the merged PDF is named by that course's format
@@ -2825,11 +2856,11 @@ function renderCourses() {
     ]) {
       const input = document.createElement('input');
       input.type = type;
-      input.value = course[field];
-      input.required = true;
+      input.value = course[field] || '';
+      input.required = field === 'name'; // The tutor's details are only needed to email work
       input.dataset.focus = `${course.id}:${field}`;
       input.addEventListener('change', () => {
-        if (!input.value.trim() || !input.checkValidity()) {
+        if ((input.required && !input.value.trim()) || !input.checkValidity()) {
           input.value = course[field];
           return;
         }
@@ -3532,6 +3563,26 @@ window.updates?.onProgress(percent => {
 window.addEventListener('online', checkForUpdate);
 setInterval(checkForUpdate, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
 
+// Website only: asks the browser to keep what's saved here (it may otherwise clear it when space
+// runs low, PDFs included). If it won't, and nothing is syncing, a reminder to back up comes
+// at most every two weeks. The apps keep their data in their own storage, which isn't cleared.
+const BACKUP_NUDGE_STORAGE = 'backupNudgedAt';
+const BACKUP_NUDGE_DAYS = 14;
+async function keepStorage() {
+  if (window.files || window.Capacitor?.isNativePlatform() || !navigator.storage?.persist) return;
+  const kept = (await navigator.storage.persisted().catch(() => false)) || (await navigator.storage.persist().catch(() => false));
+  if (kept) return;
+  // After sign-in has had a moment to come back
+  setTimeout(() => {
+    if (user || !(tasks.length || courses.length)) return;
+    const last = Number(localStorage.getItem(BACKUP_NUDGE_STORAGE)) || 0;
+    if (Date.now() - last < BACKUP_NUDGE_DAYS * 24 * 60 * 60 * 1000) return;
+    localStorage.setItem(BACKUP_NUDGE_STORAGE, String(Date.now()));
+    showMessage('Your browser may clear what this site saves. Sign in to sync it, or export a backup.', false,
+      { label: 'Export', fn: () => document.getElementById('export-btn').click() }, 15);
+  }, 5000);
+}
+
 dueInput.value = today();
 if (courses.map(carryOverNotesPages).some(Boolean)) save();
 switchTermByDate();
@@ -3539,4 +3590,21 @@ render();
 undoStack.length = 0; // Nothing from opening the app to undo
 cleanUpPdfs();
 startCloud();
+keepStorage();
+
+// Pop-ups are dialogs to screen readers, named by their heading. Those made later (Claude's, the
+// code viewer) are marked as they're added.
+let dialogCount = 0;
+function markDialogs() {
+  for (const box of document.querySelectorAll('.modal > .modal-box:not([role])')) {
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const heading = box.querySelector('h2');
+    if (!heading) continue;
+    heading.id ||= `dialog-title-${++dialogCount}`;
+    box.setAttribute('aria-labelledby', heading.id);
+  }
+}
+markDialogs();
+new MutationObserver(markDialogs).observe(document.body, { childList: true });
 checkForUpdate();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en-GB">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -83,7 +83,7 @@
         <h2>Incomplete <span class="count" id="count-incomplete"></span></h2>
         <ul class="task-list" id="list-incomplete"></ul>
     </section>
-    <section>
+    <section id="section-submitted">
         <h2>Submitted <span class="count" id="count-submitted"></span></h2>
         <ul class="task-list" id="list-submitted"></ul>
     </section>
@@ -115,8 +115,8 @@
                 <form id="course-form" class="course-body">
                     <div class="course-fields">
                         <label class="field"><span>Name</span><input id="course-name" type="text" placeholder="e.g. Introductory Calculus" required></label>
-                        <label class="field"><span>Tutor</span><input id="course-tutor" type="text" placeholder="Tutor's name" required></label>
-                        <label class="field"><span>Tutor email</span><input id="course-email" type="email" placeholder="tutor@example.ac.uk" required></label>
+                        <label class="field"><span>Tutor <small class="muted">(optional)</small></span><input id="course-tutor" type="text" placeholder="Tutor's name"></label>
+                        <label class="field"><span>Tutor email <small class="muted">(optional, for emailing work)</small></span><input id="course-email" type="email" placeholder="tutor@example.ac.uk"></label>
                     </div>
                     <label class="field"><span>Submission notes</span><textarea id="course-notes" rows="2" placeholder="Optional, e.g. upload to Moodle, print and hand in…"></textarea></label>
                     <label class="field"><span>Submission file name</span><input id="course-format" class="course-format" type="text" placeholder="Optional, e.g. {FirstName}_{LastName}_IntroCalculus_{sheet}.pdf" title="{sheet} is replaced with the sheet number, and {FirstName}, {LastName}, {FirstInitial} and {LastInitial} with yours from Settings. HTML and Python submissions keep their own extension (.html, .py)"></label>

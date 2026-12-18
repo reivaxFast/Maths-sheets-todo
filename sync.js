@@ -313,35 +313,88 @@ async function pullSettings() {
   const remoteAt = typeof remote?.changedAt === 'number' ? remote.changedAt : -1;
   if (remoteAt > settings.changedAt) useSettings(remote);
   else if (remoteAt < settings.changedAt || !remote) pushSettings();
-  pullClaude(data.user?.user_metadata?.claude);
+  await pullClaude(data.user?.user_metadata?.claude);
 }
 
-// The Claude API key and model (claude.js) are kept in the account the same way, beside the
-// settings, so a key added on one device works on the others
+// The Claude API key and model (claude.js) are synced the same way, newest wins, but kept in a
+// private file in the user's storage folder rather than the account's metadata, which is copied
+// into every sign-in token. 1.20.0 kept them in the metadata: moved out the first time through.
+const claudePath = () => `${user.id}/claude-key.json`;
 let claudeTimer;
+let claudeInMetadata = false;
 function pushClaude() {
   if (!user || !window.claudeAccount) return;
   clearTimeout(claudeTimer);
   claudeTimer = setTimeout(async () => {
-    const { error } = await cloud.auth.updateUser({ data: { claude: window.claudeAccount.get() } });
-    if (!error) channel?.send({ type: 'broadcast', event: 'settings', payload: {} });
+    if (!user) return;
+    const body = new Blob([JSON.stringify(window.claudeAccount.get())], { type: 'application/json' });
+    const { error } = await cloud.storage.from(PDF_BUCKET)
+      .upload(claudePath(), body, { upsert: true, contentType: 'application/json', cacheControl: '0' });
+    if (error) return;
+    if (claudeInMetadata) {
+      // Setting a metadata field to null removes it
+      const { error: notCleared } = await cloud.auth.updateUser({ data: { claude: null } });
+      if (!notCleared) claudeInMetadata = false;
+    }
+    channel?.send({ type: 'broadcast', event: 'settings', payload: {} });
   }, 800);
 }
-function pullClaude(remote) {
-  if (!window.claudeAccount) return;
+async function pullClaude(inMetadata) {
+  if (!window.claudeAccount || !user) return;
+  claudeInMetadata = inMetadata !== undefined && inMetadata !== null;
+  let remote = null;
+  const { data, error } = await cloud.storage.from(PDF_BUCKET).download(claudePath());
+  if (error) {
+    const missing = /not.?found/i.test(error.message) || String(error.statusCode) === '404';
+    if (!missing) return; // Offline: tried again on the next pull
+    if (claudeInMetadata) remote = inMetadata;
+  } else {
+    try {
+      remote = JSON.parse(await data.text());
+    } catch {}
+  }
+  if (!user) return;
   const local = window.claudeAccount.get();
   const remoteAt = typeof remote?.changedAt === 'number' ? remote.changedAt : -1;
   if (remoteAt > local.changedAt) window.claudeAccount.use(remote);
-  // Sent when changed here since, or when the account has none yet and this device has a key
-  else if (remoteAt < local.changedAt || (!remote && local.key)) pushClaude();
+  // Sent when changed here since, when the account has none yet and this device has a key, or
+  // to move it out of the metadata
+  if (remoteAt < local.changedAt || (!remote && local.key) || claudeInMetadata) pushClaude();
+}
+
+// The account whose sheets were left on this device by "Sign out" ({ id, email }), so signing in
+// to a different one can ask before adding them to it
+const SIGNED_OUT_STORAGE = 'syncSignedOut';
+function signedOutAccount() {
+  try {
+    return JSON.parse(localStorage.getItem(SIGNED_OUT_STORAGE));
+  } catch {
+    return null;
+  }
 }
 
 function startSync(session) {
   user = session.user;
-  // A different account starts from scratch, so one account's data never mixes into another's
+  const left = signedOutAccount();
+  localStorage.removeItem(SIGNED_OUT_STORAGE);
   if (syncState?.userId !== user.id) {
+    // The sync record starts from scratch for a different account. What's on this device is
+    // added to the account, which is what's wanted the first time someone signs in. But when it
+    // belongs to another account, the user decides: added to this one too, or removed from here.
     syncState = { userId: user.id, tasks: {}, courses: {}, pdfs: {} };
     storeSyncState();
+    if (left && left.id !== user.id && (tasks.length || courses.length)) {
+      const other = left.email || 'that account';
+      const add = confirm(`This device still has the sheets and courses of ${other}. Add them to ${user.email} as well?\n\n` +
+        `OK adds them. Cancel removes them from this device (they stay in ${other}) and loads ${user.email}'s instead.`);
+      if (!add) {
+        tasks.length = 0;
+        courses.length = 0;
+        save(true);
+        render();
+        cleanUpPdfs();
+      }
+    }
   }
   channel = cloud.channel('sync-' + user.id);
   for (const table of Object.keys(SYNCED)) {
@@ -569,9 +622,11 @@ document.getElementById('code-back').addEventListener('click', () => {
 async function signOut(clear) {
   if (hasDirty() && !confirm("Some changes haven't synced yet and won't reach your account. Sign out anyway?")) return;
   if (clear && !confirm('Remove all tasks, courses and PDFs from this computer? They stay in your account.')) return;
+  const account = { id: user.id, email: user.email };
   // Only this device: other devices stay signed in
   await cloud.auth.signOut({ scope: 'local' });
   stopSync();
+  if (!clear) localStorage.setItem(SIGNED_OUT_STORAGE, JSON.stringify(account));
   if (clear) {
     tasks.length = 0;
     courses.length = 0;

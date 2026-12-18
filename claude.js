@@ -3,7 +3,8 @@
 // questions from them.
 //
 // - Uses the user's own Anthropic API key, kept in localStorage and, when signed in, synced to
-//   their other devices with the model picked (sync.js). It isn't exported. Requests go straight
+//   their other devices with the model picked, through a private file in their storage folder
+//   (sync.js). It isn't exported. Requests go straight
 //   from the app to the Anthropic API.
 // - Cost: reading is what's billed, so long lecture notes are cut down to the pages that match
 //   the worksheet and the first question (or all pages, or a range the user types). Each set of
@@ -561,7 +562,7 @@
       'It uses your own Anthropic API key, from the ' +
       '<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, ' +
       'and questions are billed to that account. Each answer shows roughly what it cost.';
-    const privacy = el('p', 'muted', 'When you\'re signed in, the key is synced to your other devices through your account. It isn\'t included in exports. ' +
+    const privacy = el('p', 'muted', 'When you\'re signed in, the key is synced to your other devices, in a private file only your account can open. It isn\'t included in exports. ' +
       'Your PDFs are sent to Anthropic when you ask a question.');
 
     const form = el('form', 'claude-key-form');

@@ -15,10 +15,11 @@
     --text-2: #ccc;
     --muted: #999;
     --strong: #fff;
-    --accent: #7c6cf0;
-    --accent-hover: #8d7ef5;
-    --accent-ring: rgba(124, 108, 240, 0.35);
-    --on-accent: #fff;
+    /* Dark text on the buttons filled with these, for 4.5:1 contrast or more */
+    --accent: #8d7ef5;
+    --accent-hover: #9a8cf7;
+    --accent-ring: rgba(141, 126, 245, 0.35);
+    --on-accent: #1e1e2e;
     --on-bright: #1e1e2e;
     --link: #b5aaff;
     --notes-link: #9fc8ff;
@@ -57,7 +58,7 @@
     --accent: #d97757;
     --accent-hover: #e3876a;
     --accent-ring: rgba(217, 119, 87, 0.4);
-    --on-accent: #ffffff;
+    --on-accent: #191919; /* White on this orange is only 3.1:1 */
     --on-bright: #191919;
     --link: #f0a58a;
     --notes-link: #6aabf1;
@@ -91,9 +92,10 @@
     --text-2: #3d3d3a;
     --muted: #73726c;
     --strong: #000;
-    --accent: #c96442;
-    --accent-hover: #b5573a;
-    --accent-ring: rgba(201, 100, 66, 0.3);
+    /* A shade darker than Claude's #c96442, so white on it is 4.5:1 or more */
+    --accent: #b5573a;
+    --accent-hover: #a9502f;
+    --accent-ring: rgba(181, 87, 58, 0.3);
     --on-accent: #fff;
     --on-bright: #141413;
     --link: #b5573a;
@@ -2231,4 +2233,55 @@ body.frameless #worksheets-view { padding-top: 0.25rem; }
     .task { position: relative; }
     .task .options { position: absolute; top: 0.65rem; right: 0.75rem; }
     .task .info > :first-child { padding-right: 8.5rem; }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   How soon a sheet is due, beside its date
+   --------------------------------------------------------------------------------------------- */
+.due-soon {
+    padding: 0.05rem 0.45rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--soft);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.due-soon.near { color: color-mix(in srgb, var(--warn) 60%, var(--text)); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.due-soon.late { color: var(--danger); background: color-mix(in srgb, var(--danger) 15%, transparent); }
+
+/* Getting started: what to add first, in place of an empty list */
+.task-list > .first-step {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1.5rem 0.75rem;
+}
+.first-step p { margin: 0; color: var(--text-2); }
+.first-step button { padding: 0.5rem 1rem; }
+
+/* The select box is for picking sheets to act on together (email, pin, move, delete), not for
+   ticking them off, so with a mouse it shows only on the row under it or once some are picked.
+   On touch screens it stays, as there's no hovering. */
+@media (hover: hover) {
+    body:not(.has-selection) .task:not(:hover):not(:focus-within) .task-pick { opacity: 0; }
+    .task-pick { transition: opacity 0.12s; }
+}
+
+/* Bigger targets: the PDF buttons and the due date */
+.pdf button { min-height: 1.75rem; padding: 0.25rem 0.6rem; }
+.due { min-height: 1.5rem; }
+@media (pointer: coarse) {
+    .pdf button { min-height: 2.5rem; padding: 0.4rem 0.75rem; }
+    .due { min-height: 2.25rem; }
+    .task-pick { width: 1.4rem; height: 1.4rem; }
+}
+
+/* Wide windows: the status sits at the left of its row, beside the title, rather than across
+   the page from it. A fixed width keeps the titles lined up. */
+@media (min-width: 641px) {
+    .task .task-pick { order: -2; }
+    .task .options { order: -1; }
+    .task .status-btn { width: 9.5rem; justify-content: space-between; }
 }
