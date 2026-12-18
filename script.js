@@ -1196,22 +1196,22 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
     showCodeFile(name, await blob.text());
     return;
   }
-  // Space to write (Settings, this device): the problem sheet split up with blank paper, in its
-  // own colours (it's for writing on, and Notability has its own dark mode)
-  let writing = false;
+  // Space to write (Settings, this device): the problem sheet split up with blank paper, which
+  // is recoloured below like the sheet itself
+  let darkKey = key;
   if (file === 'problem' && isPdfName(name) && writingSpace.mode !== 'off') {
     const task = tasks.find(t => PDF_KINDS.problem.key(t.id) === key);
     const copy = task && await writingCopy(task, blob);
     if (copy) {
       blob = copy;
       name = unsafeFileChars(`${taskTitle(task)}.pdf`);
-      writing = true;
+      darkKey = `${key}|${writingSpace.mode}|${writingSpace.space}`; // Its own recoloured copy
     }
   }
-  const colours = !writing && isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
+  const colours = isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
   if (colours) {
     try {
-      blob = await darkPdf(key, blob, colours);
+      blob = await darkPdf(darkKey, blob, colours);
     } catch {
       showMessage(`Couldn't make a dark copy of ${name} (it may be password-protected), so it opens as it is.`, true);
     }
