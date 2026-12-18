@@ -40,6 +40,7 @@
       "version.js",
       "script.js",
       "claude.js",
+      "writing.js",
       "calendar.js",
       "vendor/**",
       "style.css",

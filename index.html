@@ -317,6 +317,24 @@
             </div>
             <div class="setting" data-tab="general">
                 <div class="setting-text">
+                    <strong>Space to write</strong>
+                    <span class="muted">For doing sheets on a tablet, e.g. in Notability: problem sheets open with blank paper under each question, or each part of a question. On this device only. On an iPad, a button then sends the sheet to Notability. If the questions can't be found, ✦ Find questions on the sheet has Claude find them.</span>
+                </div>
+                <div class="open-with-fields">
+                    <label><span>Problem sheets open</span><select id="writing-mode">
+                        <option value="off">As they are</option>
+                        <option value="questions">Split into questions</option>
+                        <option value="parts">Split into parts</option>
+                    </select></label>
+                    <label><span>Space under each</span><select id="writing-space">
+                        <option value="0.5">Half a page</option>
+                        <option value="1">A page</option>
+                        <option value="2">Two pages</option>
+                    </select></label>
+                </div>
+            </div>
+            <div class="setting" data-tab="general">
+                <div class="setting-text">
                     <strong>Term dates</strong>
                     <span class="muted">The Sunday of 1st week in each term. Sheets then show their week (Wk 3), and the term shown changes by itself from 0th week of the next term.</span>
                 </div>
@@ -478,6 +496,7 @@
     <script src="web.js"></script>
     <script src="sync.js"></script>
     <script src="version.js"></script>
+    <script src="writing.js"></script>
     <script src="script.js"></script>
     <script src="claude.js"></script>
     <script src="calendar.js"></script>

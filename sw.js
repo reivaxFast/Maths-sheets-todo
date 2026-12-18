@@ -13,6 +13,7 @@ const APP_FILES = [
   'version.js',
   'script.js',
   'claude.js',
+  'writing.js',
   'calendar.js',
   'sync.js',
   'mobile.js',

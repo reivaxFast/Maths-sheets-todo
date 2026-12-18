@@ -1080,6 +1080,83 @@ Count the top-level questions: 1, 2, 3 and so on, across every section of the sh
     return { count, usd, cost: dollars(usd) };
   }
 
+  // Where each question and part starts on a problem sheet, for writing space (writing.js).
+  // Claude Haiku gets the sheet's lines with their positions, or the PDF itself if it has no text
+  // (scanned), and says which lines start questions and parts.
+  const SPLITS_SYSTEM = `You find where each question, and each part of a question, starts on a university problem sheet, so the sheet can be split up with space to write under each.
+
+Questions are the top-level ones: 1, 2, 3 and so on, across every section of the sheet. Parts are their subdivisions, such as (a), (b) or (i), (ii); use the outermost level of parts. A question with no parts has none. Instructions, hints, headings and worked examples aren't questions.
+
+Positions are given as the page (from 1) and y, how far down the page the line starts, as a fraction of its height from the top (0 is the top, 1 the bottom).`;
+  const SPLIT = {
+    type: 'object',
+    properties: { page: { type: 'integer' }, y: { type: 'number' } },
+    required: ['page', 'y'],
+    additionalProperties: false,
+  };
+  const SPLITS_SCHEMA = {
+    type: 'object',
+    properties: {
+      questions: {
+        type: 'array',
+        description: 'Where each question starts, in order',
+        items: { ...SPLIT, properties: { number: { type: 'string' }, ...SPLIT.properties }, required: ['number', 'page', 'y'] },
+      },
+      parts: {
+        type: 'array',
+        description: 'Where each part starts, in order, for the questions that have parts',
+        items: { ...SPLIT, properties: { question: { type: 'string' }, part: { type: 'string' }, ...SPLIT.properties }, required: ['question', 'part', 'page', 'y'] },
+      },
+    },
+    required: ['questions', 'parts'],
+    additionalProperties: false,
+  };
+  // sheet: { key, name }. Returns { questions, parts, usd, cost }, splits as in writing.js, with
+  // every question in `parts` too (where it has none, the question itself is the one piece).
+  async function findSplits(sheet, onStatus) {
+    await loadLibs();
+    await loadPdfjs();
+    const blob = await pdfBlob(sheet);
+    const loading = window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
+    const pdf = await loading.promise;
+    let lines;
+    let pages;
+    try {
+      lines = await window.WritingSpace.sheetLines(pdf);
+      pages = pdf.numPages;
+    } finally {
+      loading.destroy();
+    }
+    const content = lines.length >= 5
+      ? [{ type: 'text', text: `Each line of the sheet is page|y|x|text, where x is how far across the page it starts (a fraction of the width):\n<lines>\n${xml(window.WritingSpace.describeLines(lines))}\n</lines>\nGive each start's page and y exactly as on its line.` }]
+      // Probably scanned: Claude looks at the pages and estimates
+      : [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await pdfData(blob) } },
+        { type: 'text', text: 'The sheet has no text to go by, so estimate each start\'s y from where it is on the page.' }];
+    content.push({ type: 'text', text: 'Where does each question, and each part, start?' });
+    onStatus('Claude Haiku is finding the questions…');
+    const final = await client().messages.create({
+      model: FIND_MODEL,
+      max_tokens: 4000,
+      system: SPLITS_SYSTEM,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: SPLITS_SCHEMA } },
+      messages: [{ role: 'user', content }],
+    });
+    if (final.stop_reason === 'refusal') throw new UserError('Claude declined to do this for this sheet.');
+    const found = JSON.parse(final.content.filter(b => b.type === 'text').map(b => b.text).join('') || '{}');
+    const valid = s => Number.isInteger(s?.page) && s.page >= 1 && s.page <= pages && typeof s.y === 'number' && s.y >= 0 && s.y <= 1;
+    const questions = (found.questions || []).filter(valid);
+    if (questions.length < 1) throw new UserError("Claude couldn't find the questions on this sheet.");
+    const parts = [];
+    for (const q of questions) {
+      const own = (found.parts || []).filter(p => p.question === q.number && valid(p));
+      // The first part starts with its question, which may have words before "(a)"
+      if (own.length) parts.push({ page: q.page, y: q.y }, ...own.slice(1).map(p => ({ page: p.page, y: p.y })));
+      else parts.push({ page: q.page, y: q.y });
+    }
+    const usd = costOf(final.usage, FIND_MODEL);
+    return { questions: questions.map(q => ({ page: q.page, y: q.y })), parts, usd, cost: dollars(usd) };
+  }
+
   // The key and model as synced (sync.js): { key, model, changedAt }, and taking them from another device
   window.claudeAccount = {
     // A key added before syncing counts as changed at 1, so a device with none still takes it
@@ -1100,6 +1177,7 @@ Count the top-level questions: 1, 2, 3 and so on, across every section of the sh
     connect: then => openConnect(then),
     findNotesPages,
     countQuestions,
+    findSplits,
     dollars,
     explain,
     taskButton(task) {

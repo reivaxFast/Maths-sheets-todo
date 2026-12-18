@@ -622,6 +622,130 @@ async function openWithMenu(view, x, y, key, name, kind, page) {
   })).concat({ label: 'Another app…', run: () => openPdf(key, name, kind, page, 'ask') }));
 }
 
+// Space to write (writing.js): problem sheets split into questions or parts with blank paper
+// under each, for doing them on a tablet. Kept on this device only.
+// { mode: 'off' | 'questions' | 'parts', space: pages of blank paper under each (0.5, 1 or 2) }
+const WRITING_STORAGE = 'writingSpace';
+const writingSpace = (() => {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(WRITING_STORAGE)) || {};
+  } catch {}
+  return {
+    mode: ['off', 'questions', 'parts'].includes(saved.mode) ? saved.mode : 'off',
+    space: [0.5, 1, 2].includes(saved.space) ? saved.space : 1,
+  };
+})();
+const writingMode = document.getElementById('writing-mode');
+const writingSpaceSelect = document.getElementById('writing-space');
+writingMode.value = writingSpace.mode;
+writingSpaceSelect.value = String(writingSpace.space);
+for (const select of [writingMode, writingSpaceSelect]) {
+  select.addEventListener('change', () => {
+    writingSpace.mode = writingMode.value;
+    writingSpace.space = Number(writingSpaceSelect.value);
+    try {
+      localStorage.setItem(WRITING_STORAGE, JSON.stringify(writingSpace));
+    } catch {}
+    render(); // The ✦ Find questions buttons
+  });
+}
+
+// Where the questions start, as saved by Claude, if they're for the sheet attached now
+const sheetIdentity = task => pdfIdentity(task.problemName, task.problemRev);
+const savedSplits = task => (task.splits?.sheet === sheetIdentity(task) ? task.splits : null);
+
+// The sheet's lines of text and the questions found from them (writing.js), kept for while
+// the app is open: { lines, splits }, with splits null if they couldn't be found
+const sheetTexts = new Map(); // key -> { identity, lines, splits }
+async function sheetText(task, blob) {
+  const key = PDF_KINDS.problem.key(task.id);
+  const known = sheetTexts.get(key);
+  if (known?.identity === sheetIdentity(task)) return known;
+  await loadPdfjs();
+  const loading = window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
+  let lines = null;
+  let splits = null;
+  try {
+    lines = await window.WritingSpace.sheetLines(await loading.promise);
+    splits = window.WritingSpace.findSplits(lines);
+  } catch {
+  } finally {
+    loading.destroy();
+  }
+  const found = { identity: sheetIdentity(task), lines, splits };
+  sheetTexts.set(key, found);
+  return found;
+}
+
+// The sheet with space to write, or null (with a message) if the questions can't be found
+async function writingCopy(task, blob) {
+  const { lines, splits: found } = await sheetText(task, blob);
+  const splits = savedSplits(task) || found;
+  if (!splits) {
+    showMessage("Couldn't find where the questions start on this sheet, so it opens as it is.", true,
+      window.ClaudeTutor ? { label: '✦ Find with Claude', fn: () => findSplitsWithClaude(task) } : null, 10);
+    return null;
+  }
+  try {
+    await loadPdfLib();
+    const bytes = await window.WritingSpace.writingPdf(window.PDFLib, await blob.arrayBuffer(),
+      writingSpace.mode === 'parts' ? splits.parts : splits.questions, writingSpace.space, lines);
+    return new Blob([bytes], { type: 'application/pdf' });
+  } catch {
+    showMessage("Couldn't add the space to write to this sheet (it may be password-protected), so it opens as it is.", true);
+    return null;
+  }
+}
+
+// On an iPad or phone (the website), the sheet goes to an app such as Notability through the
+// share sheet. That has to start from a tap, and making the copy takes a moment, so it waits on
+// a button. Returns true if it's offered.
+async function offerToShare(name, blob) {
+  if (!onWebsite() || !matchMedia('(pointer: coarse)').matches || !navigator.canShare) return false;
+  const file = new File([blob], name, { type: 'application/pdf' });
+  if (!navigator.canShare({ files: [file] })) return false;
+  showMessage(`${name} is ready to write on.`, false, {
+    label: 'Open in Notability…',
+    fn: () => navigator.share({ files: [file] }).catch(() => {}),
+  }, 60);
+  return true;
+}
+
+// Claude Haiku finds where the questions and parts start, and they're saved on the task (synced,
+// so other devices use them too)
+async function findSplitsWithClaude(task, button) {
+  const claude = window.ClaudeTutor;
+  if (!claude) return;
+  if (!claude.connected()) {
+    claude.connect(() => findSplitsWithClaude(task, button));
+    return;
+  }
+  const identity = sheetIdentity(task);
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Finding…';
+  }
+  try {
+    const { questions, parts, cost } = await claude.findSplits(
+      { key: PDF_KINDS.problem.key(task.id), name: task.problemName },
+      text => showMessage(text, false, null, 600),
+    );
+    const now = tasks.find(t => t.id === task.id);
+    // Saved only if it's still the same sheet
+    if (now && sheetIdentity(now) === identity) {
+      now.splits = { questions, parts, sheet: identity };
+      save();
+      render();
+    }
+    const more = parts.length > questions.length ? ` and ${parts.length} parts` : '';
+    showMessage(`Claude found ${questions.length} question${questions.length === 1 ? '' : 's'}${more} (cost ${cost}).`);
+  } catch (e) {
+    showMessage(claude.explain(e), true);
+    render();
+  }
+}
+
 // Side menu: the ☰ button beside the title opens it. Picking anything in it closes it.
 const menuBtn = document.getElementById('menu-btn');
 const sideMenu = document.getElementById('side-menu');
@@ -1033,7 +1157,20 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
     showCodeFile(name, await blob.text());
     return;
   }
-  const colours = isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
+  // Space to write (Settings, this device): the problem sheet split up with blank paper, in its
+  // own colours (it's for writing on, and Notability has its own dark mode)
+  let writing = false;
+  if (file === 'problem' && isPdfName(name) && writingSpace.mode !== 'off') {
+    const task = tasks.find(t => PDF_KINDS.problem.key(t.id) === key);
+    const copy = task && await writingCopy(task, blob);
+    if (copy) {
+      blob = copy;
+      name = unsafeFileChars(`${taskTitle(task)}.pdf`);
+      writing = true;
+      if (await offerToShare(name, blob)) return;
+    }
+  }
+  const colours = !writing && isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
   if (colours) {
     try {
       blob = await darkPdf(key, blob, colours);
@@ -1767,6 +1904,20 @@ function render() {
         q.title = 'Tick off the questions as you do them';
       }
       pdf.append(q);
+    }
+    // With space to write on: Claude can find where the questions start, for sheets where they
+    // can't be found from the text
+    if (task.problemName && writingSpace.mode !== 'off' && window.ClaudeTutor) {
+      const saved = savedSplits(task);
+      const find = document.createElement('button');
+      find.type = 'button';
+      find.className = 'pdf-attach ask-claude find-splits' + (saved ? ' set' : '');
+      find.textContent = saved ? '✦ Questions found' : '✦ Find questions';
+      find.title = (saved ? 'Claude found where each question and part starts, for the space to write. Click to find them again. ' :
+        'Claude Haiku finds where each question and part starts on the sheet, for the space to write, and saves them. ') +
+        'Uses your Claude API key.';
+      find.addEventListener('click', () => findSplitsWithClaude(task, find));
+      pdf.append(find);
     }
     if (task.problemName && window.ClaudeTutor) pdf.append(ClaudeTutor.taskButton(task));
     info.append(pdf);
@@ -3624,13 +3775,17 @@ window.updates?.onProgress(percent => {
 window.addEventListener('online', checkForUpdate);
 setInterval(checkForUpdate, UPDATE_CHECK_HOURS * 60 * 60 * 1000);
 
+// The website, rather than the desktop app (which has a title bar to set) or the Android app.
+// All three have window.files: the website's comes from web.js.
+const onWebsite = () => !window.titleBar && !window.Capacitor?.isNativePlatform();
+
 // Website only: asks the browser to keep what's saved here (it may otherwise clear it when space
 // runs low, PDFs included). If it won't, and nothing is syncing, a reminder to back up comes
 // at most every two weeks. The apps keep their data in their own storage, which isn't cleared.
 const BACKUP_NUDGE_STORAGE = 'backupNudgedAt';
 const BACKUP_NUDGE_DAYS = 14;
 async function keepStorage() {
-  if (window.files || window.Capacitor?.isNativePlatform() || !navigator.storage?.persist) return;
+  if (!onWebsite() || !navigator.storage?.persist) return;
   const kept = (await navigator.storage.persisted().catch(() => false)) || (await navigator.storage.persist().catch(() => false));
   if (kept) return;
   // After sign-in has had a moment to come back
