@@ -2281,11 +2281,3 @@ body.frameless #worksheets-view { padding-top: 0.25rem; }
     .due { min-height: 2.25rem; }
     .task-pick { width: 1.4rem; height: 1.4rem; }
 }
-
-/* Wide windows: the status sits at the left of its row, beside the title, rather than across
-   the page from it. A fixed width keeps the titles lined up. */
-@media (min-width: 641px) {
-    .task .task-pick { order: -2; }
-    .task .options { order: -1; }
-    .task .status-btn { width: 9.5rem; justify-content: space-between; }
-}
