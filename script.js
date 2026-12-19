@@ -663,6 +663,7 @@ async function showOpenWithSetting() {
   box.hidden = false;
   // The details about Windows apps are for the desktop app
   document.getElementById('open-with-desktop').hidden = !window.files.pdfApps;
+  document.getElementById('open-with-web').hidden = !onWebsite();
   const choices = await openWithOptions();
   for (const select of box.querySelectorAll('select')) {
     const kind = select.dataset.kind;
@@ -1215,9 +1216,9 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
   // To Notability through a shortcut (website): the clipboard is claimed now, straight after the
   // tap, which Safari insists on; the PDF goes on it once it's ready
   const handoff = appId === 'shortcut' && canUseShortcut() && isPdfName(name) ? shortcutHandoff() : null;
-  // Going to another app from the website: recoloured as pictures (below). On a tablet or phone,
-  // sheets opened in the browser are too, as they're often passed on from there (e.g. to Notability).
-  const toOtherApp = onWebsite() && (appId === 'ask' || handoff || matchMedia('(pointer: coarse)').matches);
+  // Going to another app from the website (e.g. Notability on an iPad): sent in its own colours,
+  // as such apps darken PDFs in their own dark mode, and turned a dark copy back light
+  const toOtherApp = onWebsite() && (appId === 'ask' || handoff);
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
@@ -1245,12 +1246,10 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
       darkKey = `${key}|${writingSpace.mode}|${writingSpace.space}`; // Its own recoloured copy
     }
   }
-  const colours = isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
+  const colours = !toOtherApp && isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
   if (colours) {
     try {
-      // Some apps (e.g. Notability) ignore the blending the dark copy is drawn with, so ones
-      // going to another app are recoloured as pictures of the pages
-      blob = await (toOtherApp ? pictureDarkPdf : darkPdf)(darkKey, blob, colours);
+      blob = await darkPdf(darkKey, blob, colours);
     } catch {
       showMessage(`Couldn't make a dark copy of ${name} (it may be password-protected), so it opens as it is.`, true);
     }
@@ -1762,58 +1761,6 @@ function drawAnnotations(page, multiply) {
 }
 
 const pdfRgb = rgb => rgb.map(v => v.toFixed(6)).join(' ');
-
-// A dark copy made of pictures of the pages, recoloured pixel by pixel: for apps that don't
-// draw the blending darkPdf uses. About 180 dpi, so text stays sharp to write beside; the text
-// can't be selected in it.
-async function pictureDarkPdf(key, blob, { bg, text } = sheetColours()) {
-  const id = `picture|${key}|${blob.size}|${bg}|${text}`;
-  if (darkCopies.has(id)) return darkCopies.get(id);
-  showMessage('Recolouring…', false, null, 600);
-  const B = hexToRgb(bg);
-  const T = hexToRgb(text);
-  // Per colour channel: white becomes the background, black the text
-  const maps = [0, 1, 2].map(i => Uint8ClampedArray.from({ length: 256 }, (_, c) => 255 * (T[i] + (B[i] - T[i]) * c / 255)));
-  await Promise.all([loadPdfjs(), loadPdfLib()]);
-  const loading = window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
-  const out = await window.PDFLib.PDFDocument.create();
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  try {
-    const pdf = await loading.promise;
-    for (let n = 1; n <= pdf.numPages; n++) {
-      const page = await pdf.getPage(n);
-      const size = page.getViewport({ scale: 1 });
-      // Kept within what an iPad's canvas allows
-      const view = page.getViewport({ scale: Math.min(2.5, 2600 / Math.max(size.width, size.height)) });
-      canvas.width = Math.ceil(view.width);
-      canvas.height = Math.ceil(view.height);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: view }).promise;
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const px = image.data;
-      for (let i = 0; i < px.length; i += 4) {
-        px[i] = maps[0][px[i]];
-        px[i + 1] = maps[1][px[i + 1]];
-        px[i + 2] = maps[2][px[i + 2]];
-      }
-      ctx.putImageData(image, 0, 0);
-      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
-      const picture = await out.embedJpg(await jpeg.arrayBuffer());
-      out.addPage([size.width, size.height]).drawImage(picture, { x: 0, y: 0, width: size.width, height: size.height });
-      page.cleanup();
-    }
-  } finally {
-    loading.destroy();
-    canvas.width = canvas.height = 0;
-  }
-  const dark = new Blob([await out.save()], { type: 'application/pdf' });
-  message.hidden = true;
-  darkCopies.set(id, dark);
-  while (darkCopies.size > 4) darkCopies.delete(darkCopies.keys().next().value);
-  return dark;
-}
 
 // Notability through a shortcut (Settings > Open PDFs in, website on an iPad): the PDF goes on
 // the clipboard as {"name": …, "data": base64}, and the Shortcuts app runs the user's shortcut,
