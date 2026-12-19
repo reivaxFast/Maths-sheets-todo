@@ -633,7 +633,9 @@ const openWithChoices = (() => {
     return {};
   }
 })();
-const canChooseApp = () => !!(window.files?.pdfApps || window.files?.openWithChooser);
+// Notability through a shortcut: on the website on an iPad or iPhone (or a Mac), where Shortcuts is
+const canUseShortcut = () => onWebsite() && /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
+const canChooseApp = () => !!(window.files?.pdfApps || window.files?.openWithChooser || canUseShortcut());
 const openWithFor = kind => (canChooseApp() && openWithChoices[kind]) || 'browser';
 // Found when the app starts, as Windows takes a few seconds to list them
 const pdfAppsList = window.files?.pdfApps ? window.files.pdfApps().catch(() => []) : Promise.resolve([]);
@@ -645,7 +647,13 @@ const OPEN_WITH_FIXED = [
 // The choices on this device
 async function openWithOptions() {
   if (window.files?.pdfApps) return [...OPEN_WITH_FIXED, ...await pdfAppsList, { id: 'ask', name: 'Ask each time' }];
-  if (onWebsite()) return [{ id: 'browser', name: 'This browser' }, { id: 'ask', name: 'Another app, e.g. Notability (share sheet)' }];
+  if (onWebsite()) {
+    return [
+      { id: 'browser', name: 'This browser' },
+      ...(window.files?.openWithChooser ? [{ id: 'ask', name: 'Another app (share sheet)' }] : []),
+      ...(canUseShortcut() ? [{ id: 'shortcut', name: 'A new note in Notability (shortcut)' }] : []),
+    ];
+  }
   return [{ id: 'browser', name: 'Default PDF app' }, { id: 'ask', name: 'Ask each time' }];
 }
 
@@ -665,13 +673,19 @@ async function showOpenWithSetting() {
     select.replaceChildren(...options.map(o => new Option(o.name, o.id)));
     select.value = current;
   }
+  showShortcutHelp();
 }
+// How to make the shortcut, while any kind of PDF is set to it
+const showShortcutHelp = () => {
+  document.getElementById('shortcut-help').hidden = !Object.values(openWithChoices).includes('shortcut') || !canUseShortcut();
+};
 for (const select of document.querySelectorAll('#open-with-setting select')) {
   select.addEventListener('change', () => {
     openWithChoices[select.dataset.kind] = select.value;
     try {
       localStorage.setItem(OPEN_WITH_STORAGE, JSON.stringify(openWithChoices));
     } catch {}
+    resizeSmoothly(showShortcutHelp);
   });
 }
 showOpenWithSetting();
@@ -1198,9 +1212,15 @@ function showCodeFile(name, text) {
 
 // `file`: which of DARK_FILES it is, for the colours it opens in. `page`: the page to open at.
 async function openPdf(key, name, file, page, appId = openWithFor(file)) {
+  // To Notability through a shortcut (website): the clipboard is claimed now, straight after the
+  // tap, which Safari insists on; the PDF goes on it once it's ready
+  const handoff = appId === 'shortcut' && canUseShortcut() && isPdfName(name) ? shortcutHandoff() : null;
+  // Going to another app from the website: recoloured as pictures (below)
+  const toOtherApp = onWebsite() && (appId === 'ask' || handoff);
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
+    handoff?.cancel();
     showMessage(user
       ? "That PDF couldn't be found. If it was added on another device, try again once that device has synced."
       : "That PDF couldn't be found.", true);
@@ -1227,10 +1247,16 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
   const colours = isPdfName(name) && sheetColoursNow(file); // Submissions can be HTML
   if (colours) {
     try {
-      blob = await darkPdf(darkKey, blob, colours);
+      // Some apps (e.g. Notability) ignore the blending the dark copy is drawn with, so ones
+      // going to another app are recoloured as pictures of the pages
+      blob = await (toOtherApp ? pictureDarkPdf : darkPdf)(darkKey, blob, colours);
     } catch {
       showMessage(`Couldn't make a dark copy of ${name} (it may be password-protected), so it opens as it is.`, true);
     }
+  }
+  if (handoff) {
+    await handoff.give(name, blob);
+    return;
   }
   if (window.files) {
     // In the app: saved to a temp file and opened in the default browser
@@ -1735,6 +1761,106 @@ function drawAnnotations(page, multiply) {
 }
 
 const pdfRgb = rgb => rgb.map(v => v.toFixed(6)).join(' ');
+
+// A dark copy made of pictures of the pages, recoloured pixel by pixel: for apps that don't
+// draw the blending darkPdf uses. About 180 dpi, so text stays sharp to write beside; the text
+// can't be selected in it.
+async function pictureDarkPdf(key, blob, { bg, text } = sheetColours()) {
+  const id = `picture|${key}|${blob.size}|${bg}|${text}`;
+  if (darkCopies.has(id)) return darkCopies.get(id);
+  showMessage('Recolouring…', false, null, 600);
+  const B = hexToRgb(bg);
+  const T = hexToRgb(text);
+  // Per colour channel: white becomes the background, black the text
+  const maps = [0, 1, 2].map(i => Uint8ClampedArray.from({ length: 256 }, (_, c) => 255 * (T[i] + (B[i] - T[i]) * c / 255)));
+  await Promise.all([loadPdfjs(), loadPdfLib()]);
+  const loading = window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
+  const out = await window.PDFLib.PDFDocument.create();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  try {
+    const pdf = await loading.promise;
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const size = page.getViewport({ scale: 1 });
+      // Kept within what an iPad's canvas allows
+      const view = page.getViewport({ scale: Math.min(2.5, 2600 / Math.max(size.width, size.height)) });
+      canvas.width = Math.ceil(view.width);
+      canvas.height = Math.ceil(view.height);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: view }).promise;
+      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const px = image.data;
+      for (let i = 0; i < px.length; i += 4) {
+        px[i] = maps[0][px[i]];
+        px[i + 1] = maps[1][px[i + 1]];
+        px[i + 2] = maps[2][px[i + 2]];
+      }
+      ctx.putImageData(image, 0, 0);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+      const picture = await out.embedJpg(await jpeg.arrayBuffer());
+      out.addPage([size.width, size.height]).drawImage(picture, { x: 0, y: 0, width: size.width, height: size.height });
+      page.cleanup();
+    }
+  } finally {
+    loading.destroy();
+    canvas.width = canvas.height = 0;
+  }
+  const dark = new Blob([await out.save()], { type: 'application/pdf' });
+  message.hidden = true;
+  darkCopies.set(id, dark);
+  while (darkCopies.size > 4) darkCopies.delete(darkCopies.keys().next().value);
+  return dark;
+}
+
+// Notability through a shortcut (Settings > Open PDFs in, website on an iPad): the PDF goes on
+// the clipboard as {"name": …, "data": base64}, and the Shortcuts app runs the user's shortcut,
+// which makes it into a file and opens it in Notability, as a new note
+const SHORTCUT_NAME = 'Open in Notability';
+function runShortcut() {
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
+}
+function shortcutHandoff() {
+  let resolve;
+  let reject;
+  const text = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  text.catch(() => {});
+  // Safari lets the clipboard be written later only if it's claimed during the tap
+  let claimed = null;
+  try {
+    claimed = navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+    claimed.catch(() => {});
+  } catch {}
+  return {
+    cancel: () => reject(new Error('cancelled')),
+    async give(name, blob) {
+      const json = JSON.stringify({ name, data: await pdfData(blob) });
+      resolve(new Blob([json], { type: 'text/plain' }));
+      let copied = false;
+      try {
+        await claimed;
+        copied = !!claimed;
+      } catch {}
+      // Taking too long (or not claimed in time): a button, as a fresh tap can copy it
+      const offer = () => showMessage(`${name} is ready for Notability.`, false, {
+        label: 'Open in Notability',
+        fn: () => (copied ? Promise.resolve() : navigator.clipboard.writeText(json).then(() => { copied = true; }))
+          .then(runShortcut, () => showMessage("Couldn't copy the sheet for the shortcut.", true)),
+      }, 60);
+      if (!copied) {
+        offer();
+        return;
+      }
+      runShortcut();
+      // Still here: the shortcut didn't open (Safari may want a tap for that too)
+      setTimeout(() => document.visibilityState === 'visible' && offer(), 2500);
+    },
+  };
+}
 async function darkPdf(key, blob, { bg, text } = sheetColours()) {
   const id = `${key}|${blob.size}|${bg}|${text}`;
   if (darkCopies.has(id)) return darkCopies.get(id);

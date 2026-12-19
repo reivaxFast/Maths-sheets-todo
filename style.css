@@ -1917,6 +1917,9 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
 .segmented-pill[hidden] { display: none; }
 .setting-text .muted { color: var(--muted); font-size: 0.88rem; }
 /* Which files open in the chosen colours */
+.shortcut-help { font-size: 0.9rem; color: var(--text-2); }
+.shortcut-help p { margin: 0.4rem 0; }
+.shortcut-help ol { margin: 0.4rem 0; padding-left: 1.4rem; line-height: 1.6; }
 .dark-files { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
 .dark-files label, .colours-here { padding: 0.4rem 0; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: var(--text-2); font-size: 0.9rem; }
 .dark-files input, .colours-here input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
@@ -1955,7 +1958,7 @@ span.claude-pages { font-size: 0.8rem; color: var(--claude); }
     background: var(--danger-bg);
     border-radius: 6px;
 }
-.setting-problem[hidden], .dark-files[hidden], .sheet-colours[hidden], .sheet-preview[hidden] { display: none; }
+.shortcut-help[hidden], .setting-problem[hidden], .dark-files[hidden], .sheet-colours[hidden], .sheet-preview[hidden] { display: none; }
 .setting .segmented { align-self: flex-start; }
 @media (max-width: 420px) { .segmented button { padding: 0.4rem 0.55rem; font-size: 0.85rem; } }
 
