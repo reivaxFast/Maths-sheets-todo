@@ -1053,8 +1053,61 @@ pdfInput.addEventListener('change', async () => {
   }
   // A PDF without ".pdf" on the end gets it, so its type is known later
   const name = file.type === 'application/pdf' && !/\.pdf$/i.test(file.name) ? `${file.name}.pdf` : file.name;
-  await storePdf(pdfTarget.task, pdfTarget.kind, file, name);
+  const { task, kind } = pdfTarget;
+  if (await storePdf(task, kind, file, name) && kind === PDF_KINDS.work && isPdfName(name)) {
+    showMessage(`Added the submission for ${taskTitle(task)}.`, false,
+      { label: 'Remove blank space', fn: () => removeBlankSpace(task) }, 20);
+  }
 });
+
+// Takes the blank space out of a submission (writing.js), e.g. one handwritten with lots of room
+// left. The original is kept for Undo while the message shows.
+async function removeBlankSpace({ id }) {
+  const find = () => tasks.find(t => t.id === id);
+  const task = find();
+  const kind = PDF_KINDS.work;
+  if (!task?.[kind.field] || !isPdfName(task[kind.field])) return;
+  const key = kind.key(id);
+  const { [kind.field]: name, [kind.rev]: rev } = task;
+  const original = await getPdf(key) || await remotePdf(key);
+  if (!original) {
+    showMessage("That PDF couldn't be found.", true);
+    return;
+  }
+  showMessage('Removing blank space…', false, null, 600);
+  let result = null;
+  try {
+    await Promise.all([loadPdfjs(), loadPdfLib()]);
+    const bytes = await original.arrayBuffer();
+    const loading = window.pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)), isEvalSupported: false });
+    try {
+      result = await window.WritingSpace.withoutBlankSpace(window.PDFLib, await loading.promise, bytes);
+    } finally {
+      loading.destroy();
+    }
+  } catch {
+    showMessage("Couldn't remove the blank space from this PDF (it may be password-protected).", true);
+    return;
+  }
+  if (!result) {
+    showMessage('There isn\'t much blank space to remove from this submission.');
+    return;
+  }
+  // Replaced only if it's still the same file
+  const now = find();
+  if (!now || now[kind.field] !== name || now[kind.rev] !== rev) return;
+  if (!await storePdf(now, kind, new Blob([result.bytes], { type: 'application/pdf' }), name)) return;
+  const newRev = now[kind.rev];
+  const pages = n => `${n} page${n === 1 ? '' : 's'}`;
+  showMessage(result.after < result.before ? `Removed the blank space: ${pages(result.before)} down to ${pages(result.after)}.`
+    : `Removed the blank space: now ${pages(result.after)} of A4.`, false, {
+    label: 'Undo',
+    fn: async () => {
+      const current = find();
+      if (current?.[kind.field] === name && current[kind.rev] === newRev) await storePdf(current, kind, original, name);
+    },
+  }, 20);
+}
 
 async function storePdf(task, kind, blob, name) {
   try {
@@ -2285,6 +2338,7 @@ function addFileMenu(view, key, name, remove, kind, page) {
   view.title += `\nRight-click to ${canOpenWith ? 'open in another app, ' : ''}save${remove ? ' or delete' : ''}`;
   const open = (x, y) => openFileMenu(view, x, y, [
     ...(canOpenWith ? [{ label: 'Open with…', run: () => openWithMenu(view, x, y, key, name, kind, page) }] : []),
+    ...(kind === 'work' && isPdfName(name) ? [{ label: 'Remove blank space', run: () => removeBlankSpace({ id: tasks.find(t => PDF_KINDS.work.key(t.id) === key)?.id }) }] : []),
     { label: window.files?.sharePdf ? 'Save or share' : 'Save', run: () => savePdfCopy(key, name) },
     ...(remove ? [{ label: 'Delete', danger: true, run: remove }] : []),
   ]);
