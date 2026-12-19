@@ -1215,8 +1215,9 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
   // To Notability through a shortcut (website): the clipboard is claimed now, straight after the
   // tap, which Safari insists on; the PDF goes on it once it's ready
   const handoff = appId === 'shortcut' && canUseShortcut() && isPdfName(name) ? shortcutHandoff() : null;
-  // Going to another app from the website: recoloured as pictures (below)
-  const toOtherApp = onWebsite() && (appId === 'ask' || handoff);
+  // Going to another app from the website: recoloured as pictures (below). On a tablet or phone,
+  // sheets opened in the browser are too, as they're often passed on from there (e.g. to Notability).
+  const toOtherApp = onWebsite() && (appId === 'ask' || handoff || matchMedia('(pointer: coarse)').matches);
   // Not here yet if it was attached on another device
   let blob = await getPdf(key) || await remotePdf(key);
   if (!blob) {
