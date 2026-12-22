@@ -122,6 +122,9 @@ html { color-scheme: var(--scheme); }
    and the same distance from the window's edges whether or not the page scrolls (the calendar
    doesn't). The scrollbar sits over the right margin. */
 html { overflow-x: hidden; }
+/* While a dialog or the side menu is open, the page behind it stays still (script.js helps on iPads) */
+html:has(.modal:not([hidden])), html:has(body.menu-open), html:has(body.scanning) { overflow: hidden; }
+.modal, .modal-box, #side-menu { overscroll-behavior-y: contain; }
 body {
     font-family: Segoe UI, sans-serif;
     background: var(--bg);

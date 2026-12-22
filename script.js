@@ -4129,4 +4129,20 @@ function markDialogs() {
 }
 markDialogs();
 new MutationObserver(markDialogs).observe(document.body, { childList: true });
+
+// Safari can still scroll the page behind a dialog or the side menu when a swipe starts on
+// something that can't scroll itself (the dimmed page around it, a dialog short enough to fit),
+// so those swipes are stopped. Sliders, and the box being typed in, keep theirs.
+document.addEventListener('touchmove', e => {
+  if (!e.cancelable || e.touches.length > 1 || !(e.target instanceof Element)) return;
+  const layer = e.target.closest('.modal, #side-menu, #menu-backdrop');
+  if (!layer || e.target.matches('input[type="range"]') || e.target === document.activeElement) return;
+  for (let el = e.target; el; el = el === layer ? null : el.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(el);
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(overflowY)) return;
+    if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(overflowX)) return;
+  }
+  e.preventDefault();
+}, { passive: false });
+
 checkForUpdate();
