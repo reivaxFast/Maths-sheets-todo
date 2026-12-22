@@ -51,7 +51,17 @@ async function openInBrowser(url, fragment = '') {
     await shell.openExternal(url);
 }
 
-// The other apps can't read the app's own storage, so the PDF is written to a temp file first.
+// Other apps can't read the app's own storage, so they're given a temp file
+async function tempFile(name, data) {
+    const safeName = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file.pdf';
+    // A fresh folder each time so two PDFs with the same name don't overwrite each other
+    const dir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'todo-pdf-'));
+    const file = path.join(dir, safeName);
+    await fs.promises.writeFile(file, Buffer.from(data));
+    return file;
+}
+
+// Opens a PDF in another app.
 // `appId` picks what opens it (Settings, or Open with in a file's menu):
 // - 'browser' (or none): the default web browser, whose PDF viewer opens at `page`
 // - 'system': whichever app Windows opens PDFs with
@@ -59,13 +69,9 @@ async function openInBrowser(url, fragment = '') {
 // - one of the ids from pdf-apps below
 ipcMain.handle('open-pdf', async (event, name, data, page, appId) => {
     try {
-        const safeName = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'file.pdf';
-        // A fresh folder each time so two PDFs with the same name don't overwrite each other
-        const dir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'todo-pdf-'));
-        const file = path.join(dir, safeName);
-        await fs.promises.writeFile(file, Buffer.from(data));
+        const file = await tempFile(name, data);
         const atPage = Number.isInteger(page) && page > 1 ? page : 0;
-        const isPdf = /\.pdf$/i.test(safeName);
+        const isPdf = /\.pdf$/i.test(file);
         if (isPdf && process.platform === 'win32' && appId && appId !== 'browser') {
             if (appId === 'system') return { ok: !(await shell.openPath(file)) };
             if (appId === 'ask') return { ok: await launch('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', file]) };
@@ -76,6 +82,19 @@ ipcMain.handle('open-pdf', async (event, name, data, page, appId) => {
         // The browser's PDF viewer opens at the page given at the end of the link
         await openInBrowser(pathToFileURL(file).href, atPage ? `#page=${atPage}` : '');
         return { ok: true };
+    } catch {
+        return { ok: false };
+    }
+});
+
+// Puts a file on the clipboard, as copying it in File Explorer does, to paste into an email, a chat
+// or a folder. Electron's own clipboard can't hold files, so PowerShell does it.
+ipcMain.handle('copy-file', async (event, name, data) => {
+    try {
+        // In base64, as PowerShell counts curly quotes in a file name as quotes too
+        const file = Buffer.from(await tempFile(name, data)).toString('base64');
+        const out = await powershell(`$ErrorActionPreference = 'Stop'; Set-Clipboard -LiteralPath ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${file}'))); 'copied'`);
+        return { ok: out.trim() === 'copied' };
     } catch {
         return { ok: false };
     }

@@ -2443,13 +2443,26 @@ function openFileMenu(view, x, y, items, alignRight) {
 
 // `remove` is left out for files that can't be deleted from here (course notes)
 const LONG_PRESS_MS = 500;
+// Desktop app: copies the file itself, to paste into an email, a chat or a folder
+async function copyFile(key, name) {
+  const blob = await getPdf(key) || await remotePdf(key);
+  if (!blob) {
+    showMessage("That file couldn't be found.", true);
+    return;
+  }
+  showMessage('Copying…', false, null, 30); // Windows takes a second or two
+  const { ok } = await window.files.copyFile(name, await blob.arrayBuffer());
+  showMessage(ok ? `Copied ${name}` : `Couldn't copy ${name}.`, !ok);
+}
+
 // `kind` (one of DARK_FILES) and `page` are what clicking the file opens it with, for Open with
 function addFileMenu(view, key, name, remove, kind, page) {
   const canOpenWith = kind && isPdfName(name) && (window.files?.pdfApps || window.files?.openWithChooser);
-  view.title += `\nRight-click to ${canOpenWith ? 'open in another app, ' : ''}save${remove ? ' or delete' : ''}`;
+  view.title += `\nRight-click to ${canOpenWith ? 'open in another app, ' : ''}${window.files?.copyFile ? 'copy, ' : ''}save${remove ? ' or delete' : ''}`;
   const open = (x, y) => openFileMenu(view, x, y, [
     ...(canOpenWith ? [{ label: 'Open with…', run: () => openWithMenu(view, x, y, key, name, kind, page) }] : []),
     ...(kind === 'work' && isPdfName(name) ? [{ label: 'Remove blank space', run: () => removeBlankSpace({ id: tasks.find(t => PDF_KINDS.work.key(t.id) === key)?.id }) }] : []),
+    ...(window.files?.copyFile ? [{ label: 'Copy to clipboard', run: () => copyFile(key, name) }] : []),
     { label: window.files?.sharePdf ? 'Save or share' : 'Save', run: () => savePdfCopy(key, name) },
     ...(remove ? [{ label: 'Delete', danger: true, run: remove }] : []),
   ]);

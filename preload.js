@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('files', {
     openPdf: (name, data, page, appId) => ipcRenderer.invoke('open-pdf', name, data, page, appId),
+    // Puts the file itself on the clipboard (Windows)
+    ...(process.platform === 'win32' && { copyFile: (name, data) => ipcRenderer.invoke('copy-file', name, data) }),
     // The apps Windows offers for PDFs ([{ id, name }]), to pick from in Settings and Open with
     pdfApps: () => ipcRenderer.invoke('pdf-apps'),
     onImportFile: callback => ipcRenderer.on('import-file', (event, file) => callback(file)),
