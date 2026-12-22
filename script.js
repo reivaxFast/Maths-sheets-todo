@@ -4145,4 +4145,47 @@ document.addEventListener('touchmove', e => {
   e.preventDefault();
 }, { passive: false });
 
+// Android's back button (or swipe) closes whatever is on top, one thing at a time
+function openOnTop() {
+  if (!fileMenu.hidden) return closeFileMenu;
+  const scanner = document.querySelector('.scanner'); // The website's (scanner.js): Cancel, Retake or Back
+  if (scanner) return () => scanner.querySelector('.scan-secondary')?.click();
+  const dialog = [...document.querySelectorAll('.modal:not([hidden])')].at(-1);
+  if (dialog) {
+    return () => {
+      dialog.click(); // As tapping beside it does
+      // Ask Claude ignores that while it's answering, but not Escape
+      if (dialog.isConnected && !dialog.hidden) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    };
+  }
+  if (document.body.classList.contains('menu-open')) return () => setMenu(false);
+  if (!form.hidden) return () => setAddForm(false);
+  return null;
+}
+if (window.Capacitor?.isNativePlatform()) {
+  const { App } = window.Capacitor.Plugins;
+  App.addListener('backButton', () => {
+    const close = openOnTop();
+    if (close) close();
+    else App.minimizeApp();
+  });
+} else if (window.CloseWatcher && onWebsite() && /Android/.test(navigator.userAgent)) {
+  // Chrome gives back to the page only while a CloseWatcher is waiting for it
+  let watcher = null;
+  const watch = () => {
+    if (!openOnTop()) {
+      watcher?.destroy();
+      watcher = null;
+    } else if (!watcher) {
+      watcher = new CloseWatcher();
+      watcher.onclose = () => {
+        watcher = null;
+        openOnTop()?.();
+        watch(); // There may be something else open under it
+      };
+    }
+  };
+  new MutationObserver(watch).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+}
+
 checkForUpdate();
