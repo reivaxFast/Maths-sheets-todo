@@ -1054,11 +1054,122 @@ pdfInput.addEventListener('change', async () => {
   // A PDF without ".pdf" on the end gets it, so its type is known later
   const name = file.type === 'application/pdf' && !/\.pdf$/i.test(file.name) ? `${file.name}.pdf` : file.name;
   const { task, kind } = pdfTarget;
-  if (await storePdf(task, kind, file, name) && kind === PDF_KINDS.work && isPdfName(name)) {
-    showMessage(`Added the submission for ${taskTitle(task)}.`, false,
-      { label: 'Remove blank space', fn: () => removeBlankSpace(task) }, 20);
-  }
+  if (await storePdf(task, kind, file, name) && kind === PDF_KINDS.work && isPdfName(name)) submissionAdded(task);
 });
+
+function submissionAdded(task) {
+  showMessage(`Added the submission for ${taskTitle(task)}.`, false,
+    { label: 'Remove blank space', fn: () => removeBlankSpace(task) }, 20);
+}
+
+// PDFs shared from another app, e.g. Notability (website on an iPad or iPhone)
+//
+// Safari can't put a web app in the share sheet, so a shortcut there (Settings shows how to make
+// it) copies the PDF as base64 text and opens the app. Reading the clipboard needs a tap, on
+// 📥 Shared PDF; then the worksheet it's for is picked from a list.
+const pasteSharedBtn = document.getElementById('paste-shared-btn');
+if (canUseShortcut()) {
+  pasteSharedBtn.hidden = false;
+  document.getElementById('share-in-setting').hidden = false;
+  document.getElementById('web-app-url').textContent = `webapp://${location.host}${location.pathname.replace(/index\.html$/, '')}`;
+}
+
+// The PDF in the clipboard's text, or null if it isn't one
+function pdfFromText(text) {
+  const b64 = text.replace(/\s+/g, ''); // Shortcuts breaks base64 into lines
+  if (!b64.startsWith('JVBER')) return null; // "%PDF" in base64
+  try {
+    return new Blob([base64ToBytes(b64)], { type: 'application/pdf' });
+  } catch {
+    return null;
+  }
+}
+
+pasteSharedBtn.addEventListener('click', async () => {
+  let text;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    showMessage("Couldn't read the shared PDF. Tap 📥 Shared PDF again, then Paste.", true);
+    return;
+  }
+  const blob = pdfFromText(text);
+  if (blob) pickSheetFor(blob);
+  else showMessage('There\'s no shared PDF waiting. In Notability, share the note as a PDF and pick Worksheets. Settings shows how to set that up.', true, null, 10);
+});
+
+// Asks which of the term's worksheets a shared PDF is the submission for
+function pickSheetFor(blob) {
+  const kind = PDF_KINDS.work;
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  const box = document.createElement('div');
+  box.className = 'modal-box sheet-picker';
+  const head = document.createElement('div');
+  head.className = 'modal-head';
+  const title = document.createElement('h2');
+  title.textContent = 'Which worksheet is this for?';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.textContent = 'Cancel';
+  head.append(title, cancel);
+  box.append(head);
+
+  const onKey = e => e.key === 'Escape' && hide();
+  function hide() {
+    modal.remove();
+    document.removeEventListener('keydown', onKey);
+  }
+  // Unfinished ones first, soonest due at the top; then submitted ones, latest first
+  const list = tasks.filter(inTerm).sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
+  const groups = [
+    ['Incomplete', list.filter(t => t.status !== 'submitted')],
+    ['Submitted', list.filter(t => t.status === 'submitted').reverse()],
+  ];
+  for (const [label, group] of groups) {
+    if (!group.length) continue;
+    const heading = document.createElement('h3');
+    heading.textContent = label;
+    box.append(heading);
+    for (const { id } of group) {
+      const task = tasks.find(t => t.id === id);
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'sheet-choice';
+      const name = document.createElement('span');
+      name.textContent = taskTitle(task);
+      const about = document.createElement('span');
+      about.className = 'muted';
+      const due = task.due ? `Due ${new Date(`${task.due}T00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}` : '';
+      about.textContent = [due, task[kind.field] && 'has a submission'].filter(Boolean).join(' · ');
+      row.append(name, about);
+      row.addEventListener('click', async () => {
+        const now = tasks.find(t => t.id === id); // Syncing can replace the task meanwhile
+        if (!now) {
+          hide();
+          showMessage('That worksheet has since been deleted.', true);
+          return;
+        }
+        if (now[kind.field] && !confirm(`Replace the submission already on ${taskTitle(now)}?`)) return;
+        hide();
+        if (await storePdf(now, kind, blob, scanName(now, kind))) submissionAdded(now);
+      });
+      box.append(row);
+    }
+  }
+  if (!list.length) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'There are no worksheets this term. Add one, or change the term, then tap 📥 Shared PDF again.';
+    box.append(none);
+  }
+  modal.append(box);
+  cancel.addEventListener('click', hide);
+  modal.addEventListener('click', e => e.target === modal && hide());
+  document.addEventListener('keydown', onKey);
+  document.body.append(modal);
+  (box.querySelector('.sheet-choice') || cancel).focus({ preventScroll: true });
+}
 
 // Takes the blank space out of a submission (writing.js), e.g. one handwritten with lots of room
 // left. The original is kept for Undo while the message shows.

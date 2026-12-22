@@ -1066,7 +1066,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
     margin-bottom: 1rem;
 }
 .modal-head h2 { margin: 0; }
-#courses-close, #sync-close, #settings-close, #export-close, #page-close,
+.sheet-picker .modal-head button, #courses-close, #sync-close, #settings-close, #export-close, #page-close,
 #questions-close, #move-close, #event-close, #block-close, #due-close {
     font-size: 0.9rem;
     padding: 0.35rem 0.9rem;
@@ -2108,6 +2108,24 @@ body.calendar-open #selection-bar { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #header-tools { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; min-width: 0; }
 #header-tools #course-filter { max-width: 12rem; }
+/* Choosing the worksheet a shared PDF is for */
+.sheet-picker h3 { margin: 1rem 0 0.4rem; font-size: 0.9rem; color: var(--text-2); }
+.sheet-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-height: 3rem;
+    margin-bottom: 0.4rem;
+    padding: 0.5rem 0.9rem;
+    text-align: left;
+    font-size: 1rem;
+}
+.sheet-choice .muted { flex-shrink: 0; font-size: 0.85rem; }
+.web-app-url { user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
+#paste-shared-btn { height: 2rem; padding: 0 0.9rem; font-size: 0.9rem; white-space: nowrap; }
+#paste-shared-btn[hidden] { display: none; }
 #new-sheet-btn { height: 2rem; padding: 0 0.9rem; font-size: 0.9rem; white-space: nowrap; }
 #new-sheet-btn.open { background: var(--accent-hover); }
 /* Desktop app: the header is the window's title bar, across its whole width (the page below stays
@@ -2119,13 +2137,17 @@ body.frameless header {
     padding-left: var(--pad-x);
     padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
 }
+/* On a tablet the tools go below the tabs if they don't fit beside them */
+@media (min-width: 641px) and (max-width: 1100px) {
+    body:not(.frameless) header { flex-wrap: wrap; }
+}
 @media (max-width: 640px) {
     #header-tools { margin: 0 0 1rem; flex-wrap: wrap; }
     #header-tools #filter-bar { flex: 1 1 100%; flex-wrap: wrap; }
     #term-choices { flex: 1 1 100%; display: flex; order: -1; }
     #term-choices button { flex: 1; }
     #header-tools #course-filter { flex: 1; max-width: none; }
-    #new-sheet-btn { flex: 1 1 100%; height: 2.4rem; }
+    #new-sheet-btn, #paste-shared-btn { flex: 1 1 100%; height: 2.4rem; }
 }
 #add-form { margin: 0 0 1.25rem; padding: 0.75rem; background: var(--surface); border-radius: 10px; animation: fade-in 0.15s ease; }
 #add-form[hidden] { display: none; }
@@ -2188,7 +2210,7 @@ body.frameless header {
     border-color: var(--accent-hover);
 }
 .quiet, .export-choice, .sync-box button.secondary, #selection-bar button.secondary, .cal-toolbar button:not(.cal-add),
-#courses-close, #sync-close, #settings-close, #export-close, #page-close,
+#paste-shared-btn, .sheet-choice, .sheet-picker .modal-head button, #courses-close, #sync-close, #settings-close, #export-close, #page-close,
 #questions-close, #move-close, #event-close, #block-close, #due-close {
     background: transparent;
     color: var(--text-2);
@@ -2197,7 +2219,7 @@ body.frameless header {
 }
 .quiet:hover, .export-choice:hover, .sync-box button.secondary:hover, #selection-bar button.secondary:hover,
 .cal-toolbar button:not(.cal-add):hover,
-#courses-close:hover, #sync-close:hover, #settings-close:hover, #export-close:hover, #page-close:hover,
+#paste-shared-btn:hover, .sheet-choice:hover, .sheet-picker .modal-head button:hover, #courses-close:hover, #sync-close:hover, #settings-close:hover, #export-close:hover, #page-close:hover,
 #questions-close:hover, #move-close:hover, #event-close:hover, #block-close:hover, #due-close:hover {
     border-color: var(--muted);
     color: var(--strong);

@@ -42,6 +42,8 @@
                     <button type="button" role="radio" data-value="trinity">Trinity</button>
                 </div>
             </div>
+            <!-- iPad and iPhone: for a PDF sent here by the Worksheets shortcut (script.js) -->
+            <button id="paste-shared-btn" class="secondary" type="button" title="Add the PDF you shared from Notability to a worksheet" hidden>📥 Shared PDF</button>
             <button id="new-sheet-btn" class="primary" type="button" aria-controls="add-form" aria-expanded="false">+ New sheet</button>
         </div>
         <div id="menu-backdrop"></div>
@@ -326,6 +328,22 @@
                         <li><strong>Open File</strong> Renamed Item in Notability</li>
                     </ol>
                     <p class="muted">Opening a sheet copies it and runs the shortcut. The first time, Shortcuts asks to allow it to use the clipboard and open Notability.</p>
+                </div>
+            </div>
+            <div id="share-in-setting" class="setting" data-tab="general" hidden>
+                <div class="setting-text">
+                    <strong>Share from Notability</strong>
+                    <span class="muted">Puts Worksheets in the share sheet, so finished work can come straight here as a submission. iPadOS only lets a web app in through a shortcut, which you make once.</span>
+                </div>
+                <div class="shortcut-help">
+                    <p>In the Shortcuts app, make a shortcut called <strong>Worksheets</strong>. Tap ⓘ and turn on <strong>Show in Share Sheet</strong>, then add these actions:</p>
+                    <ol>
+                        <li><strong>Base64 Encode</strong> Shortcut Input</li>
+                        <li><strong>Copy to Clipboard</strong> Base64 Encoded</li>
+                        <li><strong>Open App</strong> Worksheets</li>
+                    </ol>
+                    <p class="muted">If Worksheets isn't in Open App's list, use <strong>Open URLs</strong> instead, with <span id="web-app-url" class="web-app-url"></span></p>
+                    <p>Then in Notability: share the note as a PDF, pick <strong>Worksheets</strong>, tap <strong>📥 Shared PDF</strong> here (and Paste, if asked), and tap the worksheet it's for.</p>
                 </div>
             </div>
             <div class="setting" data-tab="general">
