@@ -1388,8 +1388,10 @@ async function openPdf(key, name, file, page, appId = openWithFor(file)) {
   if (!blob) {
     handoff?.cancel();
     showMessage(user
-      ? "That PDF couldn't be found. If it was added on another device, try again once that device has synced."
-      : "That PDF couldn't be found.", true);
+      ? navigator.onLine
+        ? "That PDF hasn't been uploaded from the device it was added on. Open Worksheets there and leave it open until the menu says Synced, then try again."
+        : "That PDF isn't on this device yet. Connect to the internet to download it."
+      : "That PDF couldn't be found.", true, null, 10);
     return;
   }
   // HTML and Python: the desktop app opens HTML in the browser (from a temp file, away from

@@ -48,6 +48,8 @@ ipcMain.handle('fake', (event, op, ...args) => {
     case 'upload': {
       const [file, text] = args;
       if (!file.startsWith(user.id + '/')) return { error: { message: 'Not your folder' } };
+      // Tests can have some uploads turned down: acc.refuse(file) gives the error, if any
+      if (acc.refuse?.(file)) return { data: null, error: acc.refuse(file) };
       acc.files.set(file, text);
       return { data: { path: file }, error: null };
     }
@@ -55,6 +57,11 @@ ipcMain.handle('fake', (event, op, ...args) => {
       const [file] = args;
       if (!acc.files.has(file)) return { error: { message: 'Object not found', statusCode: '404' } };
       return { text: acc.files.get(file) };
+    }
+    case 'list': {
+      const [folder, limit, offset] = args;
+      const names = [...acc.files.keys()].filter(f => f.startsWith(folder + '/')).map(f => ({ name: f.slice(folder.length + 1) }));
+      return { data: names.sort((a, b) => a.name.localeCompare(b.name)).slice(offset, offset + limit), error: null };
     }
     case 'remove':
       for (const file of args[0]) acc.files.delete(file);
@@ -115,7 +122,7 @@ const SEED = `
   localStorage.setItem('claudeApiKey', 'sk-ant-test-1234');
 `;
 
-async function tests() {
+async function syncAndUndo() {
   // Sync: what one device has reaches another, both ways
   const a = await device('a', null);
   await a.run(SEED);
@@ -169,6 +176,9 @@ async function tests() {
   check('undone changes sync too', ![...server.tasks.values()].some(r => r.data.sheet === '7' && !r.deleted),
     [...server.tasks.values()].map(r => [r.data.sheet, r.deleted]));
 
+}
+
+async function oldClaudeKey() {
   // The 1.20.0 copy of the key in the account metadata is moved into the file
   const old = account('user-3');
   old.metadata.claude = { key: 'sk-ant-old-9999', model: null, changedAt: 5 };
@@ -179,6 +189,9 @@ async function tests() {
   check('and moved out of the metadata into the file',
     !('claude' in old.metadata) && old.files.has('user-3/claude-key.json'), { metadata: old.metadata, files: [...old.files.keys()] });
 
+}
+
+async function accountsApart() {
   // Accounts don't mix: after "Sign out" (keeping the sheets), signing in to another account
   // asks first. Signing in happens without a reload, as after typing the code.
   const d = await device('d', null);
@@ -205,9 +218,74 @@ async function tests() {
     { server: [...fourth.tasks.keys()], onDevice: onE });
 }
 
+// A file added on one device can be opened on another, and a device doesn't say it's synced while
+// files it holds haven't been uploaded
+async function filesArrive() {
+  const user = { id: 'user-6', email: 'six@example.com' };
+  const server = account(user.id);
+  const inStorage = text => [...server.files.values()].includes(text);
+  const status = device => device.run(`return document.getElementById('sync-btn').textContent.replace(document.getElementById('account-email').textContent, '')`);
+  const add = (device, text) => device.run(`await storePdf(tasks.find(t => t.id === 501), PDF_KINDS.work, new Blob(['${text}'], { type: 'application/pdf' }), 'work.pdf');`);
+  const open = device => device.run(`const b = await getPdf(501) || await remotePdf(501); return b && b.text();`);
+
+  const ipad = await device('ipad', null);
+  await ipad.run(SEED);
+  ipad.signIn(user);
+  await ipad.reload();
+
+  // The sheet gets through but the file doesn't, e.g. the app was left while it was uploading
+  server.refuse = () => ({ message: 'Try later', statusCode: '500' });
+  await add(ipad, 'first');
+  await wait(1200);
+  check("a device doesn't say Synced while a file hasn't been uploaded", !/Synced/.test(await status(ipad)), await status(ipad));
+  const pc = await device('pc', user);
+  await wait(800);
+  await pc.run(`tasks.find(t => t.id === 501).status = 'mostly'; save(); render();`);
+  await wait(800);
+  server.refuse = null;
+  await ipad.run(`await pullAndPush();`);
+  await wait(800);
+  check('it is still uploaded after the sheet is changed on another device', inStorage('first'), [...server.files.keys()]);
+  check('and opens there', await open(pc) === 'first', await open(pc));
+  check('then it says Synced', /Synced/.test(await status(ipad)), await status(ipad));
+
+  // One wrongly recorded as uploaded, as versions up to 1.25.0 could
+  await add(ipad, 'second');
+  await wait(1000);
+  for (const [file, text] of server.files) if (text === 'second') server.files.delete(file);
+  server.refuse = () => ({ message: 'Try later', statusCode: '500' });
+  await ipad.reload();
+  await ipad.run(`save();`);
+  await wait(500);
+  check('a file wrongly thought to be uploaded is not called Synced', !/Synced/.test(await status(ipad)), await status(ipad));
+  server.refuse = null;
+  await ipad.reload();
+  check('a file wrongly thought to be uploaded is sent again', inStorage('second'), [...server.files.keys()]);
+
+  // One file the server won't take doesn't hold up the rest
+  server.refuse = file => /problem/.test(file) && { message: 'No thanks', statusCode: '400' };
+  await ipad.run(`await storePdf(tasks.find(t => t.id === 501), PDF_KINDS.problem, new Blob(['sheet']), 'sheet.pdf');`);
+  await ipad.run(`await storePdf(tasks.find(t => t.id === 501), PDF_KINDS.marked, new Blob(['marked']), 'marked.pdf');`);
+  await wait(1200);
+  check("a file that can't be uploaded doesn't hold up the others", inStorage('marked'), [...server.files.keys()]);
+
+  // Too large to sync, then replaced by a smaller one
+  server.refuse = null;
+  await ipad.run(`await pullAndPush();`);
+  server.refuse = file => /\/501-\d/.test(file) && { message: 'The object exceeded the maximum allowed size', statusCode: '413' };
+  await add(ipad, 'huge');
+  await wait(800);
+  check('a file too large to sync is not called Synced', !/Synced/.test(await status(ipad)), await status(ipad));
+  server.refuse = null;
+  await add(ipad, 'smaller');
+  await wait(800);
+  check('a smaller one put in its place is uploaded', inStorage('smaller'), [...server.files.values()]);
+}
+
 app.whenReady().then(async () => {
   try {
-    await tests();
+    // Side by side: each has its own accounts and devices
+    await Promise.all([syncAndUndo(), oldClaudeKey(), accountsApart(), filesArrive()]);
   } catch (err) {
     console.log('FAIL  the tests stopped:', err);
     results.push(false);

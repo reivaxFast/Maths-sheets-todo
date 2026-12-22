@@ -39,6 +39,7 @@ const client = {
         const result = await call('download', path);
         return result.error ? result : { data: new Blob([result.text]), error: null };
       },
+      list: (folder, { limit = 100, offset = 0 } = {}) => call('list', folder, limit, offset),
       remove: paths => call('remove', paths),
     }),
   },

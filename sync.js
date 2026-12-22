@@ -47,6 +47,7 @@ function storeSyncState() {
   else localStorage.removeItem('sync');
 }
 
+const hasDirtyItems = () => !!user && hasDirty();
 const hasDirty = () => Object.keys(SYNCED).some(t => Object.values(syncState[t]).some(e => e.dirty));
 
 // Called by save(): marks new, edited and deleted items to be sent
@@ -115,7 +116,11 @@ function remotePdfs(table, oldItem, newItem) {
       delete syncState.pdfs[key];
     }
   }
-  for (const [key, identity] of after) syncState.pdfs[key] = identity;
+  for (const [key, identity] of after) {
+    // The same file as before: whether it's in storage is as it was. If it was added here and
+    // hasn't been uploaded yet, it still has to be.
+    if (before.get(key) !== identity) syncState.pdfs[key] = identity;
+  }
 }
 
 async function pull() {
@@ -145,6 +150,7 @@ async function pullAndPush() {
     await pullSettings().catch(() => {});
     if (user) {
       syncError = false;
+      checkStorage = true;
       save(changed); // Saves what arrived and sends anything not sent yet
       if (changed) render();
     }
@@ -193,6 +199,9 @@ async function push() {
 // Offline or the server couldn't be reached: everything is tried again shortly
 function failed() {
   syncError = true;
+  retryLater();
+}
+function retryLater() {
   clearTimeout(retryTimer);
   retryTimer = setTimeout(pullAndPush, RETRY_SECONDS * 1000);
 }
@@ -224,8 +233,45 @@ function removeLater(key, identity) {
 }
 
 // Files over the storage size limit are skipped (and reported once) rather than retried forever
-const tooBig = new Set();
+const tooBig = new Set(); // Their paths, so a smaller one put in its place is tried
 const isTooBig = error => String(error.statusCode ?? error.status) === '413' || /size/i.test(error.message);
+
+// Files on this device that aren't in storage yet: { [key]: { name, tooBig } }. And the names of
+// those that are neither here nor in storage, so the device they were added on has to send them.
+const unsent = new Map();
+let elsewhere = [];
+
+// `syncState.pdfs` can be wrong, e.g. when another device had the sheet before its file was
+// uploaded, so on each pull it's compared with what's really in storage. Returns the keys whose
+// files aren't there.
+let checkStorage = false;
+async function missingFromStorage(refs) {
+  const names = new Set();
+  // Until a page is empty, as the server may give fewer at a time than asked for
+  for (let offset = 0; ;) {
+    const { data, error } = await cloud.storage.from(PDF_BUCKET)
+      .list(user.id, { limit: PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } });
+    if (error) throw error;
+    if (!user) return new Set();
+    if (data.length === 0) break;
+    for (const { name } of data) names.add(`${user.id}/${name}`);
+    offset += data.length;
+  }
+  const missing = new Set();
+  for (const [key, identity] of refs) {
+    if (!names.has(pdfPath(key, identity))) missing.add(String(key));
+    else syncState.pdfs[key] ??= identity; // There already, so not sent again
+  }
+  return missing;
+}
+
+// An upload cut off when an iPad puts the app to sleep may never finish or fail by itself
+function withTimeout(promise, seconds) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('Timed out')), seconds * 1000);
+  })]).finally(() => clearTimeout(timer));
+}
 
 // Uploads PDFs attached here, and removes uploaded ones that are no longer attached
 async function syncPdfs() {
@@ -237,21 +283,48 @@ async function syncPdfs() {
   pdfsRunning = true;
   try {
     const refs = storedPdfs();
+    const checked = checkStorage;
+    const missing = checked ? await missingFromStorage(refs) : new Set();
+    if (!user) return;
+    checkStorage = false;
+    // What's to be sent is worked out first, so it's known even if sending stops part way
+    const sending = [];
+    const notHere = [];
+    unsent.clear();
     for (const [key, identity] of refs) {
-      const known = syncState.pdfs[key];
-      if (known === identity || tooBig.has(String(key))) continue;
-      const blob = await getPdf(key);
-      if (!blob) continue;
+      if (syncState.pdfs[key] === identity && !missing.has(String(key))) continue;
       const name = identityName(identity);
-      const { error } = await cloud.storage.from(PDF_BUCKET)
-        .upload(pdfPath(key, identity), blob, { upsert: true, contentType: fileMime(name) });
+      if (await getPdf(key)) {
+        if (missing.has(String(key))) delete syncState.pdfs[key]; // Until it's really there
+        sending.push([key, identity, name]);
+        unsent.set(String(key), { name, tooBig: tooBig.has(pdfPath(key, identity)) });
+      } else {
+        notHere.push(name);
+      }
+    }
+    if (checked) elsewhere = notHere;
+    let refused = false;
+    for (const [key, identity, name] of sending) {
+      const known = syncState.pdfs[key];
+      const path = pdfPath(key, identity);
+      if (tooBig.has(path)) continue;
+      const blob = await getPdf(key);
+      if (!blob || storedPdfs().get(key) !== identity) continue; // Deleted or replaced meanwhile
+      const { error } = await withTimeout(cloud.storage.from(PDF_BUCKET)
+        .upload(path, blob, { upsert: true, contentType: fileMime(name) }), 60 + blob.size / 25000);
       if (error && isTooBig(error)) {
-        tooBig.add(String(key));
-        showMessage(`${name} is too large to sync. It stays on this computer only.`, true);
+        tooBig.add(path);
+        unsent.set(String(key), { name, tooBig: true });
+        showMessage(`${name} is too large to sync. It stays on this device only.`, true);
         continue;
       }
-      if (error) throw error;
+      if (error) {
+        if (!(error.statusCode ?? error.status)) throw error; // No answer: offline
+        refused = true; // Only this file: the others are still sent, and it's tried again
+        continue;
+      }
       if (!user) return;
+      unsent.delete(String(key));
       syncState.pdfs[key] = identity;
       storeSyncState();
       // Replaced: the old version isn't needed any more
@@ -265,8 +338,9 @@ async function syncPdfs() {
       removeLater(key, identity);
     }
     storeSyncState();
+    if (refused) retryLater();
   } catch {
-    failed();
+    if (user) failed();
   } finally {
     pdfsRunning = false;
     showSyncStatus();
@@ -421,6 +495,8 @@ function stopSync() {
   user = null;
   syncState = null;
   syncError = false;
+  unsent.clear();
+  elsewhere = [];
   storeSyncState();
   clearTimeout(pushTimer);
   clearTimeout(retryTimer);
@@ -443,9 +519,12 @@ function startCloud() {
     });
   });
   window.addEventListener('online', pullAndPush);
-  // Coming back to the app: settings may have changed elsewhere while the connection slept
+  // Coming back to the app: settings may have changed elsewhere while the connection slept, and
+  // on an iPad, leaving the app stops anything still being sent
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') pullSettings().catch(() => {});
+    if (document.visibilityState !== 'visible') return;
+    if (syncError || unsent.size || hasDirtyItems()) pullAndPush();
+    else pullSettings().catch(() => {});
   });
   window.addEventListener('offline', showSyncStatus);
 }
@@ -470,9 +549,22 @@ function showSyncStatus() {
     } else if (pulling || pushing || pdfsRunning || hasDirty()) {
       text = 'Syncing…';
       detail = 'Syncing your changes…';
+    } else if (unsent.size) {
+      const files = [...unsent.values()];
+      const large = files.filter(f => f.tooBig).map(f => f.name);
+      const waiting = files.filter(f => !f.tooBig).map(f => f.name);
+      text = `${files.length} file${files.length === 1 ? '' : 's'} not synced`;
+      detail = [
+        waiting.length && `Not uploaded yet, so other devices can't open ${waiting.length === 1 ? 'it' : 'them'}: ${waiting.join(', ')}. Keep Worksheets open while it tries again.`,
+        large.length && `Too large to sync, so on this device only: ${large.join(', ')}.`,
+      ].filter(Boolean).join(' ');
     } else {
       text = 'Synced';
-      detail = 'Everything is synced.';
+      detail = 'Everything on this device is synced.';
+      if (elsewhere.length) {
+        const shown = elsewhere.slice(0, 5).join(', ') + (elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : '');
+        detail += ` Not uploaded yet from the device ${elsewhere.length === 1 ? 'it was' : 'they were'} added on: ${shown}. Open Worksheets there to send ${elsewhere.length === 1 ? 'it' : 'them'}.`;
+      }
     }
   }
   // The account line at the bottom of the menu: who's signed in, and the sync state under it
